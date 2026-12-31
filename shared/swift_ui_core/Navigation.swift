@@ -1528,6 +1528,51 @@ enum SplitStyleKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
 
+/// Which column a phone shows of a split view, kept with the view.
+@MainActor
+final class CompactSplit {
+    struct Inputs: Equatable {
+        var preferred: String?
+        var sidebar: AnyHashable?
+        var content: AnyHashable?
+    }
+    /// The selection of a List in a column, read and cleared later than the
+    /// column was built (a phone may show another one). The value is nil for no
+    /// selection; compared, not described: a description of an app's own type
+    /// is made by reflection, and each frame of a sidebar made one.
+    struct Selection {
+        var current: () -> AnyHashable?
+        var clear: () -> Void
+    }
+    var selections: [String: Selection] = [:]
+    /// The column shown, and what it was decided from.
+    private(set) var shown: String?
+    var inputs = Inputs()
+    /// Changes with the column: hosts with their own navigation move on it
+    /// (not for the first column, which they start on).
+    private(set) var tick = 0
+    /// The column a drawn split went back to, whose selection is cleared as it
+    /// is built next.
+    var clearing: String?
+    let key: String
+
+    init(key: String) { self.key = key }
+
+    func show(_ column: String) {
+        if let shown, shown != column { tick += 1 }
+        shown = column
+    }
+
+    static func kept(_ ctx: inout BuildContext) -> CompactSplit {
+        let key = ctx.path + "#navsplit"
+        Runtime.shared.noteStateOwner(ctx.path, type: ObjectIdentifier(CompactSplit.self), storage: ctx.storage)
+        if let existing = ctx.storage.locations[key] as? CompactSplit { return existing }
+        let made = CompactSplit(key: key)
+        ctx.storage.locations[key] = made
+        return made
+    }
+}
+
 extension NavigationSplitView: _PrimitiveView {
     /// Built as a primitive, statically, through its own `_makeView`
     /// (View.swift): the requirement every view has, Apple's included.
@@ -1535,26 +1580,55 @@ extension NavigationSplitView: _PrimitiveView {
         _ViewOutputs(node: buildPrimitive(view.value, ctx: &inputs.context.pointee))
     }
 
-    /// The column the app has written to `preferredCompactColumn` since the
-    /// last build, where a compact split moves to; nil when it still says
-    /// what it did, or what the split's own last move left in it.
+    /// The columns, first to last, by the names the hosts use.
+    private var columnNames: [String] { columnCount == 3 ? ["sidebar", "content", "detail"] : ["sidebar", "detail"] }
+
+    /// What decides the column a phone shows, as it is now: the app's
+    /// `preferredCompactColumn`, and the selection of each list before the
+    /// detail.
     @MainActor
-    private func appWrittenColumn(_ splitID: String) -> String? {
-        guard let name = preferredCompactColumn?.wrappedValue.wireName else { return nil }
-        let known = Runtime.shared.splitPreferredColumns.updateValue(name, forKey: splitID)
-        return known == nil || known == name ? nil : name
+    private func inputs(_ split: CompactSplit) -> CompactSplit.Inputs {
+        .init(preferred: preferredCompactColumn?.wrappedValue.wireName,
+              sidebar: split.selections["sidebar"]?.current(), content: split.selections["content"]?.current())
     }
 
-    /// The split moved: the app's preferred column follows. What the binding
-    /// says afterwards is noted (a constant one keeps its value), so that it
-    /// isn't taken for the app's own wish.
+    private func furthest(_ inputs: CompactSplit.Inputs) -> Int {
+        if inputs.content != nil { return columnNames.count - 1 }
+        return inputs.sidebar == nil ? preferred(inputs) : max(preferred(inputs), 1)
+    }
+
+    private func preferred(_ inputs: CompactSplit.Inputs) -> Int {
+        inputs.preferred.map { columnNames.firstIndex(of: $0) ?? columnNames.count - 1 } ?? 0
+    }
+
+    /// The column a phone shows: the furthest one the app's column or a
+    /// selection asks for, as SwiftUI's. So a chosen row's detail stays while
+    /// the row is chosen, whatever the app writes to its column, and the
+    /// choice doesn't write that column. Where the user went back to holds
+    /// until one of them changes (an app may keep its selection, or its
+    /// column).
     @MainActor
-    private static func follow(
-        _ column: String, _ binding: Binding<NavigationSplitViewColumn>?, _ splitID: String
-    ) {
-        guard let binding else { return }
-        if binding.wrappedValue.wireName != column { binding.wrappedValue = .named(column) }
-        Runtime.shared.splitPreferredColumns[splitID] = binding.wrappedValue.wireName
+    private func compactColumn(_ split: CompactSplit) -> String {
+        let inputs = inputs(split)
+        if let shown = split.shown, split.inputs == inputs, !Runtime.shared.splitReselectRequested { return shown }
+        split.inputs = inputs
+        split.show(columnNames[furthest(inputs)])
+        return split.shown!
+    }
+
+    /// The user moved the split to `column`. Going back clears the selections
+    /// from there on, and the app's column follows, as SwiftUI's do.
+    @MainActor
+    private func moved(to column: String, back: Bool, _ split: CompactSplit) {
+        guard let index = columnNames.firstIndex(of: column) else { return }
+        split.inputs = inputs(split)
+        split.show(column)
+        if back ? preferred(split.inputs) > index : furthest(split.inputs) < index {
+            preferredCompactColumn?.wrappedValue = .named(column)
+        }
+        if back { for name in columnNames[index...].reversed() { split.selections[name]?.clear() } }
+        // The app may have kept all it holds: the split is built again.
+        Runtime.shared.stateDidChange(key: split.key)
     }
 
     @MainActor
@@ -1569,12 +1643,7 @@ extension NavigationSplitView: _PrimitiveView {
             Runtime.shared.splitViewPaths.insert(ctx.path)
             var widthHints: [String: Double] = [:]
             var widthBounds: [String: (min: Double?, max: Double?)] = [:]
-            let splitID = ctx.path + "#navsplit"
-            // A column whose List selection changed to a value this build:
-            // compact hosts advance past it (sidebar → content, or → detail
-            // on a two-column split; content → detail).
-            var advanceTo: String?
-            var clearers: [String: () -> Void] = [:]
+            let split = CompactSplit.kept(&ctx)
             @MainActor
             func rawColumn(_ view: any View, _ suffix: String, wrapInBar: Bool) -> RenderNode {
                 var sub = ctx.descend(suffix)
@@ -1582,9 +1651,8 @@ extension NavigationSplitView: _PrimitiveView {
                 Runtime.shared.columnWidthHint = nil
                 Runtime.shared.columnWidthBounds = nil
                 Runtime.shared.splitColumnBuilding = suffix == "detail" ? nil : suffix
-                Runtime.shared.splitSelectionSnapshot = nil
-                Runtime.shared.splitSelectionClearer = nil
-                defer { Runtime.shared.splitSelectionClearer = nil }
+                Runtime.shared.splitSelection = nil
+                defer { Runtime.shared.splitSelection = nil }
                 var node = wrapInBar
                     ? buildNode(view: NavigationStack { AnyView(view) }, ctx: &sub)
                     : buildNode(view: view, ctx: &sub)
@@ -1601,26 +1669,7 @@ extension NavigationSplitView: _PrimitiveView {
                 Runtime.shared.columnWidthHint = nil
                 Runtime.shared.columnWidthBounds = nil
                 Runtime.shared.splitColumnBuilding = nil
-                if let clear = Runtime.shared.splitSelectionClearer { clearers[suffix] = clear }
-                if suffix != "detail" {
-                    let key = splitID + "/" + suffix
-                    let current = Runtime.shared.splitSelectionSnapshot
-                    // The first build only records the selection (a preselected
-                    // sidebar still opens on the sidebar, as on a phone);
-                    // later builds advance when it changes to a value.
-                    let seenBefore = Runtime.shared.splitSelections.index(forKey: key) != nil
-                    let previous = Runtime.shared.splitSelections[key] ?? nil
-                    Runtime.shared.splitSelections[key] = current
-                    if seenBefore, let current, current != previous || Runtime.shared.splitReselectRequested {
-                        advanceTo = (suffix == "sidebar" && columnCount == 3) ? "content" : "detail"
-                    } else if seenBefore, current == nil, previous != nil {
-                        // The selection was cleared (an unpair, a dismissed
-                        // draft): the compact presentation retreats to this
-                        // column, as SwiftUI pops back when a split's
-                        // selection becomes nil.
-                        advanceTo = suffix
-                    }
-                }
+                if suffix != "detail" { split.selections[suffix] = Runtime.shared.splitSelection }
                 return node
             }
             let children = columnCount == 2
@@ -1633,6 +1682,7 @@ extension NavigationSplitView: _PrimitiveView {
                     rawColumn(content, "content", wrapInBar: true),
                     rawColumn(detail, "detail", wrapInBar: true),
                 ]
+            let shown = compactColumn(split)
             Runtime.shared.splitReselectRequested = false
             var params = ["dark": Runtime.shared.colorScheme == .dark ? "1" : "0"]
             for (column, width) in widthHints {
@@ -1655,35 +1705,11 @@ extension NavigationSplitView: _PrimitiveView {
                 params["sidebarToggle"] = "0"
                 Runtime.shared.sidebarToggleRemoved = false
             }
-            // Compact presentations start on (and report back) this column.
-            if let preferred = preferredCompactColumn {
-                params["compact"] = preferred.wrappedValue.wireName
-            }
-            // The app's own write to that column moves a phone's split, and
-            // goes before a selection that changed with it. A selection's
-            // move is the split's: the app's column follows after the frame.
-            let preferredBinding = preferredCompactColumn
-            if let written = appWrittenColumn(splitID) {
-                advanceTo = written
-            } else if let advanceTo, preferredBinding != nil, Runtime.shared.compactWidth {
-                Runtime.shared.deferredActions.append { Self.follow(advanceTo, preferredBinding, splitID) }
-            }
-            // A selection change asks the compact presentation to advance
-            // (the tick makes each request distinct).
-            if let advanceTo {
-                let tick = (Runtime.shared.splitAdvanceTicks[splitID] ?? 0) + 1
-                Runtime.shared.splitAdvanceTicks[splitID] = tick
-                Runtime.shared.splitAdvanceTargets[splitID] = advanceTo
-            }
-            // The last request stays on the wire (later builds keep it) so
-            // the host sees the target with its tick, whichever build lands.
-            if let tick = Runtime.shared.splitAdvanceTicks[splitID], let target = Runtime.shared.splitAdvanceTargets[splitID] {
-                params["compactTick"] = String(tick)
-                params["compact"] = target
-            }
+            // Compact presentations start on this column, and move to it at a
+            // new tick (which makes each request distinct).
+            if preferredCompactColumn != nil || shown != "sidebar" || split.tick > 0 { params["compact"] = shown }
+            if split.tick > 0 { params["compactTick"] = String(split.tick) }
             let visibilityBinding = columnVisibility
-            let sidebarClear = clearers["sidebar"]
-            let contentClear = clearers["content"]
             let spec = HostViewSpec(
                 id: ctx.path + "#navsplit",
                 kind: "navsplit",
@@ -1697,13 +1723,9 @@ extension NavigationSplitView: _PrimitiveView {
                     // SwiftUI's compact split does when it pops back.
                     let back = value.hasSuffix(":back")
                     switch back ? String(value.dropLast(5)) : value {
-                    case "compact:sidebar":
-                        Self.follow("sidebar", preferredBinding, splitID)
-                        if back { contentClear?(); sidebarClear?() }
-                    case "compact:content":
-                        Self.follow("content", preferredBinding, splitID)
-                        if back { contentClear?() }
-                    case "compact:detail": Self.follow("detail", preferredBinding, splitID)
+                    case "compact:sidebar": moved(to: "sidebar", back: back, split)
+                    case "compact:content": moved(to: "content", back: back, split)
+                    case "compact:detail": moved(to: "detail", back: back, split)
                     // The host's own sidebar toggle (the Mac's, the desktop
                     // web's) at regular width: the app's binding follows it.
                     case "visibility:all": visibilityBinding?.wrappedValue = .all
@@ -1728,7 +1750,7 @@ extension NavigationSplitView: _PrimitiveView {
         defer { Runtime.shared.sidebarToggleRemoved = previousRemoval }
         var widthHints: [String: Double] = [:]
         let splitID = ctx.path + "#navsplit"
-        var advanceTo: String?
+        let split = CompactSplit.kept(&ctx)
         let visibility = columnVisibility
         let canToggle = columnCount == 2 && !Runtime.shared.compactWidth
         let overlaysDetail = canToggle && style == "prominentDetail"
@@ -1756,9 +1778,6 @@ extension NavigationSplitView: _PrimitiveView {
             }
             Runtime.shared.setNeedsRender()
         }
-        // What clears the selection of the list the column just built holds.
-        var clearer: (() -> Void)?
-        let preferredBinding = preferredCompactColumn
         @MainActor
         func column(_ view: any View, _ suffix: String, wrapInBar: Bool, backTo: String? = nil) -> RenderNode {
             var sub = ctx.descend(suffix)
@@ -1774,16 +1793,13 @@ extension NavigationSplitView: _PrimitiveView {
             }
             Runtime.shared.columnWidthHint = nil
             Runtime.shared.splitColumnBuilding = suffix == "detail" ? nil : suffix
-            Runtime.shared.splitSelectionSnapshot = nil
-            Runtime.shared.splitSelectionClearer = nil
+            Runtime.shared.splitSelection = nil
             // Back to the column before, as the semantic hosts report theirs
-            // ("compact:<column>:back"): the app's preferred column follows,
-            // and that column's selection is cleared as it is built next.
+            // ("compact:<column>:back").
             Runtime.shared.compactSplitBack = backTo.map { previous in
                 {
-                    Runtime.shared.drawnSplitColumn[splitID] = previous
-                    Runtime.shared.drawnSplitClearing[splitID] = previous
-                    Self.follow(previous, preferredBinding, splitID)
+                    moved(to: previous, back: true, split)
+                    split.clearing = previous
                     Runtime.shared.setNeedsRender()
                 }
             }
@@ -1802,20 +1818,8 @@ extension NavigationSplitView: _PrimitiveView {
             if let hint = Runtime.shared.columnWidthHint { widthHints[suffix] = hint }
             Runtime.shared.columnWidthHint = nil
             Runtime.shared.splitColumnBuilding = nil
-            clearer = Runtime.shared.splitSelectionClearer
-            Runtime.shared.splitSelectionClearer = nil
-            if suffix != "detail" {
-                // Same rule as the semantic path: a selection CHANGE to a
-                // value (or a re-tap) advances a compact presentation.
-                let key = splitID + "/" + suffix
-                let current = Runtime.shared.splitSelectionSnapshot
-                let seenBefore = Runtime.shared.splitSelections.index(forKey: key) != nil
-                let previous = Runtime.shared.splitSelections[key] ?? nil
-                Runtime.shared.splitSelections[key] = current
-                if seenBefore, let current, current != previous || Runtime.shared.splitReselectRequested {
-                    advanceTo = (suffix == "sidebar" && columnCount == 3) ? "content" : "detail"
-                }
-            }
+            if suffix != "detail" { split.selections[suffix] = Runtime.shared.splitSelection }
+            Runtime.shared.splitSelection = nil
             let box = RenderNode.box(child: node)
             box.expandsHeight = true
             return box
@@ -1824,12 +1828,6 @@ extension NavigationSplitView: _PrimitiveView {
         // Compact width (a phone): one column at a time — the sidebar until a
         // selection advances to the content/detail, whose bar goes back.
         if Runtime.shared.compactWidth {
-            let initial = preferredCompactColumn?.wrappedValue.wireName ?? "sidebar"
-            // The app's own write to that column moves the split.
-            let written = appWrittenColumn(splitID)
-            if let written { Runtime.shared.drawnSplitColumn[splitID] = written }
-            var shown = Runtime.shared.drawnSplitColumn[splitID] ?? initial
-            if columnCount == 2, shown == "content" { shown = "detail" }
             @MainActor
             func build(_ name: String) -> RenderNode {
                 switch name {
@@ -1841,35 +1839,39 @@ extension NavigationSplitView: _PrimitiveView {
                     return column(sidebar, "sidebar", wrapInBar: true)
                 }
             }
+            // The columns before the one shown are built once as the split
+            // appears: a list there says its selection, which decides the
+            // column.
+            let appears = split.shown == nil
+            // Back to a column clears its list's selection, by the list as it
+            // is now.
+            if let column = split.clearing {
+                split.clearing = nil
+                _ = build(column)
+                split.selections[column]?.clear()
+            }
+            var shown = compactColumn(split)
+            if appears {
+                for name in columnNames.prefix(while: { $0 != shown }) { _ = build(name) }
+                shown = compactColumn(split)
+            }
             var box = build(shown)
+            // A list built for the first time, or whose selection changed as
+            // it was built, may ask for a further column (the one just built
+            // is discarded for it).
+            for _ in columnNames.dropFirst() {
+                let next = compactColumn(split)
+                guard next != shown else { break }
+                shown = next
+                box = build(shown)
+            }
             Runtime.shared.splitReselectRequested = false
-            // Back to this column clears its list's selection, as SwiftUI's
-            // compact split does when it pops back: once the list has said
-            // what clears it, and the column is built again without it (a
-            // selection that changed meanwhile does not advance past it).
-            if Runtime.shared.drawnSplitClearing.removeValue(forKey: splitID) == shown, let clear = clearer {
-                clear()
-                advanceTo = nil
-                box = build(shown)
-            }
-            // A selection change in the shown column advances IN THIS build
-            // (the column just built is discarded for the next one); the
-            // app's preferred column follows after the frame.
-            if let advanceTo, advanceTo != shown, written == nil {
-                Runtime.shared.drawnSplitColumn[splitID] = advanceTo
-                if preferredBinding != nil {
-                    Runtime.shared.deferredActions.append { Self.follow(advanceTo, preferredBinding, splitID) }
-                }
-                shown = advanceTo
-                box = build(shown)
-            }
             // The columns before the one shown keep their state, as a
             // compact split's do in SwiftUI (they are the stack under it);
             // those after it are popped.
-            let order = columnCount == 3 ? ["sidebar", "content", "detail"] : ["sidebar", "detail"]
-            if let at = order.firstIndex(of: shown), at > 0 {
+            if let at = columnNames.firstIndex(of: shown), at > 0 {
                 let splitPath = ctx.path
-                Runtime.shared.keepState(under: order[..<at].map { splitPath + "/" + $0 })
+                Runtime.shared.keepState(under: columnNames[..<at].map { splitPath + "/" + $0 })
             }
             box.expandsWidth = true
             return box

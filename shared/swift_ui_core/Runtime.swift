@@ -808,38 +808,15 @@ package final class Runtime {
     /// Which NavigationSplitView column is building ("sidebar" / "content"),
     /// so a `List(selection:)` inside can report its current selection…
     var splitColumnBuilding: String?
-    /// …here (the value, nil = no selection; compared, not described: a
-    /// description of an app's own type is made by reflection, and each
-    /// frame of a sidebar made one).
-    var splitSelectionSnapshot: AnyHashable?
-    /// Clears the selection of the List a split column being built holds
-    /// (what returning past that column does in a compact split).
-    var splitSelectionClearer: (() -> Void)?
-    /// Per split view + column: the last selection seen, and a tick that
-    /// advances when a column's selection CHANGES to a value — compact hosts
-    /// move to the next pane on it (a row tap or a programmatic selection,
-    /// the way SwiftUI's split view shows the detail on a phone).
-    var splitSelections: [String: AnyHashable?] = [:]
+    /// …here.
+    var splitSelection: CompactSplit.Selection?
     /// A tap on a List row that was already selected (see `List(selection:)`):
     /// the next split build advances even though the selection is unchanged.
     var splitReselectRequested = false
-    var splitAdvanceTicks: [String: Int] = [:]
-    var splitAdvanceTargets: [String: String] = [:]
-    /// Per split view: its `preferredCompactColumn` as last built, or as a
-    /// move of the split left it. Another value is the app's own, and moves
-    /// a compact split.
-    var splitPreferredColumns: [String: String] = [:]
     // Unbound regular-width splits remember visibility per split, separately
     // from the compact column selected by navigation.
     var hiddenSidebars: Set<String> = []
     var openOverlaySidebars: Set<String> = []
-    /// Self-drawing hosts at compact width: which column each split view
-    /// shows ("sidebar" / "content" / "detail"); advances on selection, and
-    /// the shown column's bar gets a Back to the previous one.
-    var drawnSplitColumn: [String: String] = [:]
-    /// The column a drawn compact split went back to, whose selection is
-    /// cleared as it is built next.
-    var drawnSplitClearing: [String: String] = [:]
     /// Set while a compact split view builds a column that has a previous
     /// column to go back to: the column's root NavigationStack shows Back.
     var compactSplitBack: (() -> Void)?
