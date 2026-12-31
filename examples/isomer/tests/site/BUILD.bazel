@@ -1,0 +1,45 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Every page of the site a release publishes
+# (//isomer/web/storybook_web_application:isomer_site), opened in headless
+# Chrome in a wide window and in a phone's: what was looked at by hand
+# before each release.
+[sh_test(
+    name = "site_%s_test" % window,
+    size = "medium",
+    srcs = ["site_test.sh"],
+    args = [
+        "$(rootpath @isomer//tools/testing/browser_check)",
+        "$(rootpath //isomer/web/storybook_web_application:isomer_site)",
+    ] + select({
+        "//isomer/tests/platforms:linux_arm64": ["$(rootpath @chrome_linux_arm64//:chrome)"],
+        "//isomer/tests/platforms:linux_x86_64": ["$(rootpath @chrome_linux_x86_64//:chrome)"],
+        "//conditions:default": ["''"],
+    }) + size,
+    data = [
+        "//isomer/web/storybook_web_application:isomer_site",
+        "@isomer//tools/testing/browser_check",
+    ] + select({
+        "//isomer/tests/platforms:linux_arm64": [
+            "@chrome_linux_arm64//:chrome",
+            "@chrome_linux_arm64//:files",
+        ],
+        "//isomer/tests/platforms:linux_x86_64": [
+            "@chrome_linux_x86_64//:chrome",
+            "@chrome_linux_x86_64//:files",
+        ],
+        "//conditions:default": [],
+    }),
+    # Chrome starts its own sandbox (or, as root in a container, none):
+    # not inside Bazel's.
+    tags = ["no-sandbox"],
+) for window, size in {
+    "phone": [
+        "390",
+        "844",
+    ],
+    "wide": [
+        "1280",
+        "800",
+    ],
+}.items()]

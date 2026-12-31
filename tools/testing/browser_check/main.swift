@@ -8,7 +8,7 @@
 //   browser_check --site <dir> [--chrome <path>] [--width 1280] [--height 800]
 //                 [--until "<js>"] [--timeout 60] [--settle 2]
 //                 [--flag=<chrome flag>]… [--allow-errors] [--hold]
-//                 [--cross-origin-isolated[=<embedder policy>]]
+//                 [--strict] [--cross-origin-isolated[=<embedder policy>]]
 //                 [--geolocation <latitude>,<longitude>[,<accuracy>]]
 //                 --page "<path and query>=<out.png>" [--page …]
 //
@@ -29,6 +29,12 @@
 // is removed unanswered: the test's driver moves the page's scene. Each run's Chrome has a profile of its own,
 // removed after: a page starts with nothing kept (its IndexedDB, its
 // localStorage), as ISOMER_FRESH's default has the other launchers start.
+//
+// `--strict` fails a page for what a visitor would meet as well: a file it
+// asked for and didn't get (a status of 400 or more, or no answer), a picture
+// that didn't load, a page that is wider than its window, and a link to a page of the
+// site that isn't there. A width under 500 is then a phone's, its viewport
+// `<meta>` honoured.
 //
 // `--cross-origin-isolated` serves the site with COOP same-origin and COEP
 // credentialless (or the embedder policy given: require-corp), as a page
@@ -60,6 +66,7 @@ struct Options {
     var settle = 2.0
     var flags: [String] = []
     var allowErrors = false
+    var strict = false
     var hold = false
     var requests = ""
     var dom = false
@@ -98,6 +105,7 @@ struct Options {
             case "--timeout": options.timeout = Double(value(argument)) ?? options.timeout
             case "--settle": options.settle = Double(value(argument)) ?? options.settle
             case "--allow-errors": options.allowErrors = true
+            case "--strict": options.strict = true
             case "--hold": options.hold = true
             case "--requests": options.requests = value(argument)
             case "--dom": options.dom = true
@@ -169,8 +177,10 @@ else {
 }
 chrome.send("Page.enable", session: session)
 chrome.send("Runtime.enable", session: session)
+if options.strict { chrome.send("Network.enable", session: session) }
 chrome.send("Emulation.setDeviceMetricsOverride",
-            ["width": options.width, "height": options.height, "deviceScaleFactor": 1, "mobile": false], session: session)
+            ["width": options.width, "height": options.height, "deviceScaleFactor": 1, "mobile": options.strict && options.width < 500],
+            session: session)
 chrome.send("Emulation.setEmulatedMedia", ["features": [["name": "prefers-color-scheme", "value": "light"]]], session: session)
 // The user's location, allowed for the site's origin (without it, Chrome's
 // headless prompt is dismissed: the page is denied).
@@ -181,8 +191,12 @@ if let geolocation = options.geolocation {
                 session: session)
 }
 
+/// What each request under way asks for, by Chrome's id: a failed one's event
+/// has the id alone.
+var requested: [String: String] = [:]
+
 /// The page's console and exceptions since the last call, printed; the
-/// errors among them returned.
+/// errors among them returned, and with --strict the files that didn't come.
 func drainConsole(_ name: String) -> [String] {
     var errors: [String] = []
     for event in chrome.takeEvents() {
@@ -197,6 +211,14 @@ func drainConsole(_ name: String) -> [String] {
             let exception = (details["exception"] as? [String: Any])?["description"] ?? details["text"] ?? "?"
             print("[\(name)] [exception] \(exception)")
             errors.append("exception: \(exception)")
+        } else if method == "Network.requestWillBeSent", let id = params["requestId"] as? String {
+            requested[id] = (params["request"] as? [String: Any])?["url"] as? String
+        } else if method == "Network.responseReceived", let response = params["response"] as? [String: Any],
+                  let status = (response["status"] as? NSNumber)?.intValue, status >= 400 {
+            errors.append("missing: \(status) for \(response["url"] ?? "?")")
+        } else if method == "Network.loadingFailed", (params["canceled"] as? Bool) != true {
+            let url = (params["requestId"] as? String).flatMap { requested[$0] } ?? "?"
+            errors.append("missing: \(params["errorText"] ?? "no answer") for \(url)")
         }
     }
     return errors
@@ -235,6 +257,33 @@ let domDump = #"""
   };
   walk(document.body, 0);
   return out.join("\n") + "\n";
+})()
+"""#
+
+/// What --strict looks for in the page itself, a line each: sideways
+/// scrolling, pictures that didn't load, links to pages the site hasn't got.
+let visitorsLook = #"""
+(async () => {
+  const found = [];
+  // The page itself, and what scrolls in its place: an app's scroll view as
+  // wide as the window. (Hidden overflow of the page counts: it is cut off.)
+  const pageWide = [...document.querySelectorAll("*")].filter((element) => {
+    if (element === document.documentElement || element === document.body) return true;
+    return element.clientWidth >= document.documentElement.clientWidth - 40 &&
+      /auto|scroll/.test(getComputedStyle(element).overflowY);
+  });
+  const over = Math.max(...pageWide.map((element) => element.scrollWidth - element.clientWidth));
+  if (over > 0) found.push("sideways: the page is " + over + " points wider than its window");
+  for (const image of document.images) {
+    if (image.complete && !image.naturalWidth && image.getAttribute("src")) found.push("picture: " + image.src.slice(0, 200) + " didn't load");
+  }
+  const links = new Set([...document.querySelectorAll("a[href]")].map((a) => a.href.split("#")[0])
+    .filter((href) => href.startsWith(location.origin + "/")));
+  await Promise.all([...links].map(async (href) => {
+    const status = await fetch(href, { method: "HEAD" }).then((answer) => answer.status, () => 0);
+    if (status !== 200) found.push("link: " + status + " for " + href);
+  }));
+  return found.join("\n");
 })()
 """#
 
@@ -333,8 +382,19 @@ for page in options.pages {
             print("browser_check: \(name): no DOM")
         }
     }
-    let errors = drainConsole(name)
-    let counted = errors.filter { options.allowErrors ? $0.hasPrefix("exception") : true }
+    var errors = drainConsole(name)
+    if options.strict {
+        let result = chrome.send("Runtime.evaluate", ["expression": visitorsLook, "awaitPromise": true, "returnByValue": true],
+                                 session: session, timeout: 60)
+        if let found = (result?["result"] as? [String: Any])?["value"] as? String {
+            errors += found.split(separator: "\n").map(String.init)
+        } else {
+            errors.append("strict: the page couldn't be looked at")
+        }
+        // The look's own requests: a missing link is said once.
+        _ = chrome.takeEvents()
+    }
+    let counted = errors.filter { options.allowErrors ? !$0.hasPrefix("console") : true }
     failures += counted.map { "\(name): \($0)" }
 }
 if options.hold, let last = options.pages.last {
