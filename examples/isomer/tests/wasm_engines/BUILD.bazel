@@ -41,6 +41,7 @@ swift_test(
     data = [
         "//isomer/wasm/network_probe_feature:network_probe.wasm",
         "//isomer/wasm/network_probe_feature:network_probe_threads.wasm",
+        "//isomer/wasm/ticker_feature:ticker.wasm",
     ],
     module_name = "WasmKitNetworkingTests",
     target_compatible_with = select({

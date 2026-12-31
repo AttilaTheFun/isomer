@@ -75,6 +75,25 @@ import Testing
     #expect(abs(restored.centerCoordinate.longitude) < 1e-9)
 }
 
+@Test func aHostsOwnMapMovesTheCameraAsFarAsItsModesAllow() throws {
+    let viewport = MapViewport(width: 512, height: 256, bounds: .init(minimumDistance: 5000))
+    let position = MapCameraPosition.camera(.init(centerCoordinate: .init(latitude: 10, longitude: 20), distance: 50000))
+    let level = try #require(viewport.value(position).split(separator: ",").compactMap { Double($0) }.dropFirst(2).first)
+    let moved = try #require(viewport.applying("camera:11,21,\(level + 1),30,40", to: position, modes: .all))
+    #expect(moved.positionedByUser)
+    let values = viewport.value(moved).split(separator: ",").compactMap { Double($0) }
+    // Turning and tilting are no modes of this map's.
+    #expect(zip(values, [11, 21, level + 1, 0, 0]).allSatisfy { abs($0 - $1) < 1e-9 }, "\(values)")
+    let panned = try #require(viewport.applying("camera:11,21,\(level + 1),0,0", to: position, modes: .pan))
+    #expect(abs(try #require(Double(viewport.value(panned).split(separator: ",")[2])) - level) < 1e-9)
+    #expect(viewport.applying("camera:11,21,\(level),0,0", to: position, modes: .zoom) == nil)
+    #expect(viewport.applying("camera:11,21,\(level),0,0", to: position, modes: []) == nil)
+    let near = try #require(viewport.applying("camera:10,20,19,0,0", to: position, modes: .all))
+    #expect(viewport.resolve(near).distance == 5000)
+    #expect(viewport.applying("camera:10,20,19,0,0", to: near, modes: .all) == nil)
+    #expect(viewport.applying("camera:10,nan,3,0,0", to: position, modes: .all) == nil)
+}
+
 @Test func mapGesturesRespectModesLimitsAndDateline() throws {
     let viewport = MapViewport(width: 512, height: 256, bounds: .init(minimumDistance: 5000))
     let position = MapCameraPosition.camera(.init(centerCoordinate: .init(latitude: 0, longitude: 179.99),

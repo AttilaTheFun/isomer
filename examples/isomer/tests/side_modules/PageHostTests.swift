@@ -77,16 +77,26 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(host.launches, 1, "one runtime for both pages")
         XCTAssertTrue(asked.contains("reduceMotion"), "a page asks its host for the system's settings: \(asked)")
 
-        // A tap on the Storybook page draws it, not the corpus page (both
-        // done drawing on their own first).
-        try await quiet { storybookFrames.count + corpusFrames.count }
+        // A tap on the Storybook page draws it (done drawing on its own
+        // first).
+        try await quiet { storybookFrames.count }
         let id = try XCTUnwrap(TapTargets.unselectedRow(storybookFrames), "no tap target on the Storybook page")
-        let before = (storybookFrames.count, corpusFrames.count)
+        let before = storybookFrames.count
         first?.send(id: id, value: "")
-        try await settle { storybookFrames.count > before.0 }
-        try await quiet { storybookFrames.count + corpusFrames.count }
-        XCTAssertGreaterThan(storybookFrames.count, before.0, "the tap drew the Storybook page")
-        XCTAssertEqual(corpusFrames.count, before.1, "and not the corpus page")
+        try await settle { storybookFrames.count > before }
+        try await quiet { storybookFrames.count }
+        XCTAssertGreaterThan(storybookFrames.count, before, "the tap drew the Storybook page")
+
+        // And one on the corpus page not the Storybook page, which draws
+        // nothing on its own (the corpus page does: a task of its own taps
+        // its parts for as long as it is open).
+        let corpusID = try XCTUnwrap(TapTargets.ids(corpusFrames).first, "no tap target on the corpus page")
+        let drawn = (storybookFrames.count, corpusFrames.count)
+        second.send(id: corpusID, value: "")
+        try await settle { corpusFrames.count > drawn.1 }
+        try await quiet { storybookFrames.count }
+        XCTAssertGreaterThan(corpusFrames.count, drawn.1, "the corpus page draws")
+        XCTAssertEqual(storybookFrames.count, drawn.0, "and not the Storybook page")
 
         // Let go and opened again: its module reused.
         first = nil

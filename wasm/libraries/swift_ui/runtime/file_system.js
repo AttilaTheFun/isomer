@@ -544,6 +544,148 @@ async function createAppFiles(key) {
     }
   }
 
+  // --- What is stored now, and a conditional write (`files.refresh`,
+  // `files.replace`)
+
+  // Whether this page has changes at `path` that aren't in IndexedDB yet.
+  const isPending = (path) => dirty.has(path) || [...writing].some((batch) => batch.has(path));
+  function storedJournal() {
+    try { return JSON.parse(localStorage.getItem(journalKey) || "null") || {}; } catch (_) { return {}; }
+  }
+  // A closed page's journal has said its last on `path`: the next load must
+  // not lay it over what is stored now.
+  function dropFromJournal(path) {
+    const journal = storedJournal();
+    if (!(path in journal)) return;
+    delete journal[path];
+    try {
+      if (Object.keys(journal).length) localStorage.setItem(journalKey, JSON.stringify(journal));
+      else localStorage.removeItem(journalKey);
+    } catch (_) { /* no storage */ }
+  }
+  // What `path` holds for the next page that opens: its records' bytes, and
+  // over them what a page that left before writing them put in its journal.
+  function storedBytes(path, keys, records) {
+    let bytes = null;
+    let whole = false;
+    if (keys.length && keys[0].length === 2) {
+      if (records[0].type !== "file") throw new Error(`${HOME}/${path} is a directory`);
+      whole = !records[0].blocks;
+      bytes = bytesOf(records[0], keys.slice(1).map(([, , index], i) => [index, records[i + 1]]));
+    }
+    const journal = storedJournal();
+    if (!(path in journal)) return { bytes, whole, mtime: records[0]?.mtime };
+    const entry = journal[path];
+    if (!entry) return { bytes: null, whole: false };
+    if (entry.type !== "file") throw new Error(`${HOME}/${path} is a directory`);
+    if (!entry.blocks) return { bytes: fromBase64(entry.data), whole: true, mtime: entry.mtime };
+    const file = makeNode(REGULAR_FILE);
+    file.data = bytes ? bytes.slice() : new Uint8Array(0);
+    file.size = file.data.length;
+    resize(file, entry.size);
+    for (const [index, text] of Object.entries(entry.blocks)) file.data.set(fromBase64(text), Number(index) * BLOCK);
+    return { bytes: file.data.slice(0, file.size), whole: true, mtime: entry.mtime };
+  }
+  // This page's own copy of `path`, made what is stored: the same node, so a
+  // descriptor open on it reads the new bytes. Changes the guest made while
+  // the transaction ran are later ones, and win, whole.
+  function takeStored(path, { bytes, whole, mtime }) {
+    if (isPending(path)) {
+      markDirty(path, ALL);
+      timer ||= setTimeout(flush, WRITE_DELAY_MS);
+      return;
+    }
+    let node = atPath(path);
+    if (!bytes) {
+      if (node) detach(node);
+      return;
+    }
+    if (!node) {
+      node = place(home, path, { type: "file", mtime }, new Uint8Array(0));
+      if (!node) return;
+    }
+    node.data = bytes.slice();
+    node.size = bytes.length;
+    node.mtime = node.ctime = BigInt(mtime) * 1000000n;
+    if (whole) wholeFiles.add(node);
+    else wholeFiles.delete(node);
+  }
+  const sameBytes = (a, b) => (a && b ? a.length === b.length && a.every((byte, i) => byte === b[i]) : a === b);
+
+  // `path` as stored, once this page's own ordinary writes to it are, in one
+  // transaction with what `then` does with it there (its answer's bytes are
+  // this page's copy after it); no other page's write can come in between.
+  async function withStored(path, mode, then) {
+    if (!database) throw new Error("the app's files are kept in memory alone: nothing can be stored");
+    // This page's own ordinary writes first: they have been made already.
+    for (let tries = 0; isPending(path); tries++) {
+      if (tries === 5) throw new Error(`could not store what was written to ${HOME}/${path} before`);
+      await flush();
+      while ([...writing].some((batch) => batch.has(path))) await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const local = atPath(path);
+    if (local && local.type !== REGULAR_FILE) throw new Error(`${HOME}/${path} is a directory`);
+    const stored = await new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, mode, { durability: "strict" });
+      const store = transaction.objectStore(STORE);
+      const range = IDBKeyRange.bound([key, path], [key, path, Infinity]);
+      const keys = store.getAllKeys(range);
+      const records = store.getAll(range);
+      let outcome;
+      let failure;
+      records.onsuccess = () => {
+        try {
+          outcome = then(storedBytes(path, keys.result, records.result), store);
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+        }
+      };
+      transaction.oncomplete = () => resolve(outcome);
+      transaction.onabort = () => reject(failure || transaction.error || new Error("the transaction was given up"));
+    });
+    if (stored.replaced) dropFromJournal(path);
+    takeStored(path, stored);
+    return stored;
+  }
+  async function refreshStored(path) {
+    const { bytes } = await withStored(path, "readonly", (found) => found);
+    return bytes && bytes.slice();
+  }
+  async function replaceStored(path, expected, data) {
+    const stored = await withStored(path, "readwrite", (found, store) => {
+      if (!sameBytes(found.bytes, expected)) return { ...found, replaced: false };
+      if (!data) {
+        store.delete([key, path]);
+        store.delete(blocksFrom(path, 0));
+        return { bytes: null, whole: false, replaced: true };
+      }
+      const file = makeNode(REGULAR_FILE);
+      file.data = data;
+      file.size = data.length;
+      const record = recordOf(file);
+      store.put(record, [key, path]);
+      const count = blockCount(file);
+      for (let index = 0; index < count; index++) store.put(blockOf(file, index), [key, path, index]);
+      store.delete(blocksFrom(path, count));
+      return { bytes: data, whole: false, mtime: record.mtime, replaced: true };
+    });
+    return stored.replaced ? { replaced: true } : { replaced: false, current: stored.bytes && stored.bytes.slice() };
+  }
+  // A page's refreshes and replacements, one after another.
+  let replacing = Promise.resolve();
+  function inTurn(work) {
+    const result = replacing.then(work);
+    replacing = result.catch(() => {});
+    return result;
+  }
+  // A file's path under HOME, of the whole one a guest knows it by.
+  function pathUnderHome(path) {
+    const names = String(path).startsWith(`${HOME}/`) ? path.slice(HOME.length + 1).split("/") : [];
+    if (names.length && names.every((name) => name && name !== "." && name !== "..")) return names.join("/");
+    throw new TypeError(`not a file's path under ${HOME}: ${path}`);
+  }
+
   // `node` and everything in it, as changed (all of each file's blocks).
   function markTree(node) {
     const path = pathOf(node);
@@ -576,6 +718,38 @@ async function createAppFiles(key) {
       const found = lookup(root, path);
       if (typeof found !== "object" || !found.node || found.node.type !== REGULAR_FILE) return null;
       return found.node.data.slice(0, found.node.size);
+    },
+    /** The bytes stored now at `path` ("/home/app/…"), or null for no file:
+     *  what another tab with the same app wrote since this page read its
+     *  files, too. This page's copy becomes them, so `read(path)` and the
+     *  guest's own calls give the same. Nothing is written, but for changes
+     *  the guest itself made here before, which are stored first. Rejects
+     *  when nothing could be read. What it answers can be old a moment
+     *  later: only `replace` keeps another tab's write from being lost. */
+    async refresh(path) {
+      const relative = pathUnderHome(path);
+      return inTurn(() => refreshStored(relative));
+    },
+    /** Replaces the file at `path` ("/home/app/…") with `data`, or deletes
+     *  it when `data` is null, if what is stored there is still `expected`: the bytes the caller began from, or
+     *  null for no file. Another tab with the same app has its own copy of
+     *  the files, read when it opened, and an ordinary write replaces what
+     *  the other tab stored since; this one reads, compares and writes in one
+     *  transaction. Answers `{ replaced: true }` once that is in
+     *  IndexedDB, or `{ replaced: false, current }` with the bytes stored
+     *  now (null: there is no file), nothing written; `read(path)` then gives
+     *  the same as is stored. Rejects when nothing could be stored, this
+     *  page's copy as it was. Only writers that all ask this way are kept
+     *  from replacing each other's: a guest's own writes don't. */
+    async replace(path, { expected, data } = {}) {
+      const relative = pathUnderHome(path);
+      if (![expected, data].every((bytes) => bytes === null || bytes instanceof Uint8Array)) {
+        throw new TypeError("replace takes { expected, data }, each a Uint8Array or null for no file");
+      }
+      // Copies: the caller may go on writing in its own.
+      const before = expected && expected.slice();
+      const after = data && data.slice();
+      return inTurn(() => replaceStored(relative, before, after));
     },
     // `node` and everything in it (a directory moving).
     changedTree(node) {

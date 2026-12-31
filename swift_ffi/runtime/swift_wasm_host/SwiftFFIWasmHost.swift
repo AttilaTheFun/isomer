@@ -376,16 +376,25 @@ public final class SwiftFFIHostRuntime {
     /// job then runs with the next drain.
     public func enqueueJob(_ job: UInt32, afterMilliseconds milliseconds: Int32) {
         guard let jobScheduler else { enqueueJob(job); return }
-        nonisolated(unsafe) let host = self
+        // Weakly: a guest let go while its task sleeps takes the job with it,
+        // and nothing is left to run it in.
+        let host = WeakHost(self)
         nonisolated(unsafe) let schedule = jobScheduler
         Task.detached {
             // In nanoseconds: `sleep(for:)` is iOS 16, and a host may be older.
             try? await Task.sleep(nanoseconds: UInt64(max(0, milliseconds)) * 1_000_000)
             schedule {
+                guard let host = host.runtime else { return }
                 host.enqueueJob(job)
                 host.runQueuedJobs()
             }
         }
+    }
+
+    /// Read only on the host's thread, in what `jobScheduler` runs there.
+    private final class WeakHost: @unchecked Sendable {
+        weak var runtime: SwiftFFIHostRuntime?
+        init(_ runtime: SwiftFFIHostRuntime) { self.runtime = runtime }
     }
 
     /// A long-lived host (one that never awaits a facade call) drains queued

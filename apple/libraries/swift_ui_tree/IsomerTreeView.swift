@@ -11,6 +11,7 @@
 // Native `.sheet`/NavigationStack mapping is future work — presentations
 // and bars render as styled layers driven purely by the tree.
 
+import IsomerMapKit
 import os
 import SwiftUI
 public import IsomerSwiftUI
@@ -26,6 +27,11 @@ public struct IsomerTreeView: View {
         self.root = root
         self.send = send
     }
+
+    /// Whether a feature's `map` nodes are drawn: only in an app with a map
+    /// engine linked (//shared:map_engine_apple). The feature has to know
+    /// before it starts (WasmView).
+    package static var showsMaps: Bool { HostMap.isDrawn }
 
     public var body: some View {
         IsomerTreeBenchHook.bodyTick?()
@@ -1493,6 +1499,11 @@ struct HostViewBody: View {
         case "video":
             // `VideoPlayer(url:)`: AVKit's, as the Isomer module's on Apple.
             TreeVideoPlayer(url: node.v.flatMap { URL(string: $0) })
+        case "map" where IsomerTreeView.showsMaps:
+            // IsomerMapKit's `Map`, as an app on Apple's SwiftUI has it.
+            HostMap(value: node.v ?? "", parameters: param) { command in
+                if let edit = node.edit { send(edit, command) }
+            }
         case "toggle":
             Toggle("", isOn: Binding(
                 get: { node.v == "1" },

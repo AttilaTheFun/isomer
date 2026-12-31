@@ -105,6 +105,8 @@ patient() {
     echo "ios_launcher: $(date +%T) $1: once more" >&3
     bounded 60 "$@"
 }
+# The app's log where simctl wrote it, if it couldn't be linked to `log`.
+elsewhere=""
 stop() {
     local waker tries=0
     [ -n "$child" ] && kill -KILL -- -"$child" 2> /dev/null
@@ -123,6 +125,7 @@ stop() {
     # (Within HeadlessApp's 10 s before its SIGKILL: the next launch ends
     # an app left running anyway.)
     bounded 8 "simctl terminate" xcrun simctl terminate "$udid" "$bundle" > /dev/null 2>&1
+    [ -n "$elsewhere" ] && cp "$elsewhere" "$log" 2> /dev/null
     rm -rf "$scratch"
     exit 0
 }
@@ -167,6 +170,16 @@ bounded 180 "simctl launch" env "${environment[@]}" xcrun simctl launch --termin
     { rm -rf "$scratch"; exit 1; }
 # simctl's "<bundle>: <pid>": the process the test drives.
 launched="$(cat "$scratch/launched")"
+# simctl writes a path under /tmp or /var (where a test's outputs often are)
+# inside the simulator's own data folder: linked to where it belongs, so it
+# goes on being written there and outlives the simulator; copied at `stop`
+# where the two are on different disks.
+if [ ! -e "$log" ]; then
+    written="$(cd "$(dirname "$log")" && pwd -P)/$name.log"
+    data="$(bounded 20 "simctl getenv" xcrun simctl getenv "$udid" SIMULATOR_SHARED_RESOURCES_DIRECTORY 2> /dev/null)"
+    written="$data${written#/private}"
+    [ -n "$data" ] && [ -e "$written" ] && ! ln "$written" "$log" 2> /dev/null && elsewhere="$written"
+fi
 pid="${launched##*: }"
 # Whether the launcher sent the app home (`scene background`).
 away=0

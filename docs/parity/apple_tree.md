@@ -7,6 +7,14 @@ two pictures should be the same, pixel for pixel (the owner, 2026-11-13). A stor
 differs is Isomer's: a param the encoder drops, or the tree renderer ignores, or a
 composite the core builds where Apple has a control.
 
+A difference fails the proof, so no release is proposed with one, unless
+[differences.txt](../../tools/proof/iphone_parity/differences.txt) knows the story: with
+the most pixels that may differ, and why. The list only gets shorter. The pictures
+are light, and three stories' dark too (`DARK_STORIES` in proof.py). A proof can be held to it again on Linux: unpack its `screens`, name Apple's
+pictures `<story>.reference.png` beside Isomer's, and
+
+    bazel run //tools/proof/iphone_parity -- <pictures> --list tools/proof/iphone_parity/differences.txt --log /tmp/parity.txt
+
 At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their causes, and where each stands:
 
 | Cause | Stories | State |
@@ -20,9 +28,9 @@ At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their
 | `.progressViewStyle`, `.layoutPriority`, `.blur` ignored | controls.progressstyle, layout.priority, shapes.effects | applied |
 | NavigationLink's chevron outside a row | navigation.links | the chevron is a row's |
 | A tab's content at its top-leading corner | navigation.tabs | centred |
-| Live content and the platform's own name | isomer.map, isomer.video, controls.progressstyle, isomer.platform | masked alike in both pictures |
+| Live content and the platform's own name | isomer.video, controls.progressstyle, isomer.platform | masked alike in both pictures |
 | `.bold()` sent as weight 700 (iOS draws `.fontWeight(.bold)` heavier) | text.weights, text.decoration, layout.grid, scrolling.horizontal | `.bold()` its own trait (`boldTrait`), drawn with `Text.bold()` |
-| Content exactly 1 px off (identity opacity, scale and offset wrappers?) | images.symbols, controls.inline, layout.geometry, gestures.tap, state.appstorage | open |
+| Content exactly 1 px off | images.symbols, state.appstorage (controls.inline, layout.geometry and gestures.tap are equal since the identity effects went) | stays: the views are at the same place in both apps, exactly between two pixels, and the last bit of the sums decides. Not the opacity wrapper, the stacks or the page's slide; Apple's own app answers the other way with an invisible GeometryReader behind the views |
 | The core's own Stepper, labelled ProgressView, DisclosureGroup, ContentUnavailableView | controls.stepper, controls.progress, lists.outline, lists.empty | tagged with their roles (`native`, parts by `part`) and drawn as the system's: the Stepper, a labelled ProgressView, ContentUnavailableView; DisclosureGroup and OutlineGroup open (in a List they are rows of their own) |
 | `underline(color:)`, `strikethrough(color:)` colours dropped | text.decoration | kept (`runLines`) |
 | `Text(Image(systemName:))` inline as a Unicode glyph | text.format | the run names its symbol (`runSymbols`), drawn as the system's |
@@ -31,14 +39,14 @@ At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their
 | `adoptFixedSize` through padding; an image's corners rounded too | images.assets | the clip adopts the frame and the padding; an image inside padding keeps its corners |
 | `@State` inherited by another view type at the same place | input.focus | another type at a path starts its state afresh |
 | `.environment(\.colorScheme, .dark)` not reaching named colours | state.environment | host hint `scheme`, applied |
-| Web view, video player and map drawn as placeholders | isomer.webview, isomer.video, isomer.map | the web view a WKWebView, as Apple's; the video's and map's frames masked in both pictures |
+| Web view, video player and map drawn as placeholders | isomer.webview, isomer.video, isomer.map | the web view a WKWebView and the map SwiftMap's own view, as Apple's; the video's frame masked in both pictures |
 | The toolbar's glass capsule about 1 pt wider | navigation.toolbar | open |
 
 After #183's verify (19 stories), what the pictures showed and part 4's answers:
 
 | Cause | Stories | State |
 | --- | --- | --- |
-| Identity `.scaleEffect(1)` / `.offset(0,0)` on every view: a half-pixel centring rounded the other way (+1 px), and a label centred over a wider line truncated (2048's "BEST" over 100 to 109 drawn "BE…": Apple's SwiftUI does the same to a Text inside those two identity effects; layout.centred holds it) | layout.lazygrid, controls.progressstyle, animation.transforms, layout.centred, and likely images.symbols, controls.inline, layout.geometry, gestures.tap, state.appstorage | applied only where the app's view has them (`fx`: "r", "s", "o") |
+| Identity `.scaleEffect(1)` / `.offset(0,0)` on every view: a half-pixel centring rounded the other way (+1 px), and a label centred over a wider line truncated (2048's "BEST" over 100 to 109 drawn "BE…": Apple's SwiftUI does the same to a Text inside those two identity effects; layout.centred holds it) | layout.lazygrid, controls.progressstyle, animation.transforms, layout.centred, controls.inline, layout.geometry, gestures.tap | applied only where the app's view has them (`fx`: "r", "s", "o") |
 | No video player in the tree renderer (a placeholder outside the masked frame) | isomer.video | AVKit's, as the Isomer module's |
 | Rotation rounded to two decimals of a radian | animation.transforms | full precision |
 | `Color.gradient` as Isomer's guessed two stops | shapes.elliptical | the colour (`anyName`/`anyColor`), drawn as the system's own `.gradient` |

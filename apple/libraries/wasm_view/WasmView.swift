@@ -203,6 +203,7 @@ public struct WasmView: View {
         runtime.ffiModulePrefix = ffiModulePrefix  // injected before the first load
         runtime.dependencies = dependencies
         runtime.drawnNavigation = renderer == .gpu
+        runtime.viewMaps = renderer != .gpu && IsomerTreeView.showsMaps
         // The runtime module side-module bundles run over, once (a model a
         // host set one on itself keeps it).
         if let runtimeModule { runtime.runtimeModule = runtimeModule }

@@ -17,6 +17,7 @@ swift_library(
     name = "swift_map",
     package_name = "isomer",
     srcs = [
+        "HostMapOverlays.swift",
         "MapView.swift",
         "TileDecoder.swift",
         "//swift_map/swift_map/core:srcs",

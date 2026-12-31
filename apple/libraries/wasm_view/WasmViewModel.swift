@@ -55,6 +55,12 @@ public final class WasmViewModel: ObservableObject {
         get { core.drawnNavigation }
         set { core.drawnNavigation = newValue }
     }
+    /// Set before the first load when `IsomerTreeView` draws the tree and
+    /// has a map view for its `map` nodes.
+    var viewMaps: Bool {
+        get { core.viewMaps }
+        set { core.viewMaps = newValue }
+    }
     /// Human-readable load/run status for a host's status line.
     @Published public private(set) var status = "Not loaded"
     /// Bumped each reload so SwiftUI rebuilds the tree view cleanly.
