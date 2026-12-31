@@ -12,8 +12,8 @@
 // Polylines — records newline-separated, fields "|"-separated:
 //   id|red,green,blue,alpha|width|lat,lon;lat,lon;…
 
-enum MapOverlaySpec {
-    static func parseAnnotations(_ spec: String) -> [MapAnnotation] {
+package enum MapOverlaySpec {
+    package static func parseAnnotations(_ spec: String) -> [MapAnnotation] {
         var annotations: [MapAnnotation] = []
         for record in spec.split(separator: ";") {
             let fields = record.split(separator: "|", omittingEmptySubsequences: false)
@@ -37,7 +37,7 @@ enum MapOverlaySpec {
         return annotations
     }
 
-    static func parsePolylines(_ spec: String) -> [MapPolyline] {
+    package static func parsePolylines(_ spec: String) -> [MapPolyline] {
         var polylines: [MapPolyline] = []
         for record in spec.split(separator: "\n") {
             let fields = record.split(separator: "|", omittingEmptySubsequences: false)
@@ -61,7 +61,7 @@ enum MapOverlaySpec {
         return polylines
     }
 
-    static func parsePolygons(_ spec: String) -> [MapPolygon] {
+    package static func parsePolygons(_ spec: String) -> [MapPolygon] {
         var polygons: [MapPolygon] = []
         for record in spec.split(separator: "\n") {
             let fields = record.split(separator: "|", omittingEmptySubsequences: false)

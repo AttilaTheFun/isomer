@@ -34,18 +34,20 @@ public struct MapContentView<SelectionValue: Hashable, Content: MapContent>: Vie
                             position.wrappedValue = next
                         }
                     }
-                    VStack {
-                        Spacer()
-                        HStack {
+                    if !Renderer.hostMapsNameTheirSource {
+                        VStack {
                             Spacer()
-                            Text("© OpenStreetMap contributors")
-                                .font(.caption)
-                                .foregroundColor(Color(white: 0.25))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(Color(white: 1, opacity: 0.75))
-                                .cornerRadius(4)
-                                .padding(6)
+                            HStack {
+                                Spacer()
+                                Text("© OpenStreetMap contributors")
+                                    .font(.caption)
+                                    .foregroundColor(Color(white: 0.25))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(Color(white: 1, opacity: 0.75))
+                                    .cornerRadius(4)
+                                    .padding(6)
+                            }
                         }
                     }
                 }

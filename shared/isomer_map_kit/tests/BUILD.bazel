@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# What a host's map says to an app's `Map`.
+swift_test(
+    name = "map_commands_test",
+    size = "small",
+    package_name = "isomer",
+    srcs = ["MapCommandsTests.swift"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//linux/libraries/swift_ui",
+        "//linux/libraries/swift_ui:isomer_portable_map_kit",
+    ],
+)

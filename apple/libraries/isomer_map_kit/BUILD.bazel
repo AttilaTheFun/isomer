@@ -13,7 +13,10 @@ package(default_visibility = ["//visibility:public"])
 swift_library(
     name = "isomer_map_kit",
     package_name = "isomer",
-    srcs = ["Map.swift"],
+    srcs = [
+        "HostMap.swift",
+        "Map.swift",
+    ],
     module_name = "IsomerMapKit",
     deps = ["//shared:map_engine_apple"],
 )

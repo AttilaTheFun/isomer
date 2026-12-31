@@ -128,6 +128,10 @@ package enum Renderer {
     /// when false, `Map` shows its informative placeholder.
     public nonisolated(unsafe) static var hostRendersMaps = false
 
+    /// True when the host shows a map view of its own for a "map" host view
+    /// (Apple's hosts), which names its tiles' source itself.
+    package nonisolated(unsafe) static var hostMapsNameTheirSource = false
+
     /// Derived from the bound renderer (`TreeRenderer.semanticNavigation`):
     /// true when navigation serializes as semantic `navstack`/`navsplit`
     /// nodes for the renderer to map natively; false when the guest expands

@@ -306,7 +306,8 @@ public func iso_hot_resize(_ width: Double, _ height: Double) {
 /// `navsplit` host views) or `semantic` (the default: component-system
 /// hosts map navigation to their platform's own containers); `maps` =
 /// `drawn` (the host draws `map` host views with SwiftMap, so `Map` is the
-/// real map, not its placeholder). Unknown keys are ignored by design, so
+/// real map, not its placeholder) or `view` (it shows a map view of its own
+/// for them, which names its tiles' source). Unknown keys are ignored by design, so
 /// hosts can declare future capabilities.
 @_cdecl("iso_hot_configure")
 public func iso_hot_configure(
@@ -318,7 +319,8 @@ public func iso_hot_configure(
     if key == "navigation" {
         Renderer.setHostRendersNavigation(value != "drawn")
     } else if key == "maps" {
-        Renderer.hostRendersMaps = value == "drawn"
+        Renderer.hostRendersMaps = value == "drawn" || value == "view"
+        Renderer.hostMapsNameTheirSource = value == "view"
     }
 }
 
