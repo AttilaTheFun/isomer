@@ -20,7 +20,7 @@ At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their
 | `.progressViewStyle`, `.layoutPriority`, `.blur` ignored | controls.progressstyle, layout.priority, shapes.effects | applied |
 | NavigationLink's chevron outside a row | navigation.links | the chevron is a row's |
 | A tab's content at its top-leading corner | navigation.tabs | centred |
-| Live content and the platform's own name | isomer.map, isomer.video, controls.progressstyle, isomer.platform | masked alike in both pictures |
+| Live content and the platform's own name | isomer.video, controls.progressstyle, isomer.platform | masked alike in both pictures |
 | `.bold()` sent as weight 700 (iOS draws `.fontWeight(.bold)` heavier) | text.weights, text.decoration, layout.grid, scrolling.horizontal | `.bold()` its own trait (`boldTrait`), drawn with `Text.bold()` |
 | Content exactly 1 px off (identity opacity, scale and offset wrappers?) | images.symbols, controls.inline, layout.geometry, gestures.tap, state.appstorage | open |
 | The core's own Stepper, labelled ProgressView, DisclosureGroup, ContentUnavailableView | controls.stepper, controls.progress, lists.outline, lists.empty | tagged with their roles (`native`, parts by `part`) and drawn as the system's: the Stepper, a labelled ProgressView, ContentUnavailableView; DisclosureGroup and OutlineGroup open (in a List they are rows of their own) |
@@ -31,7 +31,7 @@ At 0.51.1, 40 of 98 stories differed; after parts 1 to 3 (#182, #183), 19. Their
 | `adoptFixedSize` through padding; an image's corners rounded too | images.assets | the clip adopts the frame and the padding; an image inside padding keeps its corners |
 | `@State` inherited by another view type at the same place | input.focus | another type at a path starts its state afresh |
 | `.environment(\.colorScheme, .dark)` not reaching named colours | state.environment | host hint `scheme`, applied |
-| Web view, video player and map drawn as placeholders | isomer.webview, isomer.video, isomer.map | the web view a WKWebView, as Apple's; the video's and map's frames masked in both pictures |
+| Web view, video player and map drawn as placeholders | isomer.webview, isomer.video, isomer.map | the web view a WKWebView and the map SwiftMap's own view, as Apple's; the video's frame masked in both pictures |
 | The toolbar's glass capsule about 1 pt wider | navigation.toolbar | open |
 
 After #183's verify (19 stories), what the pictures showed and part 4's answers:

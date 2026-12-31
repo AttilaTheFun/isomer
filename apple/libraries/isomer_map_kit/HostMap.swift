@@ -46,6 +46,9 @@ package struct HostMap: View {
         Map(
             camera: Binding(get: { camera }, set: { moved in
                 camera = moved
+                // The map answers with its own rounding of the camera it is
+                // given: that is no move, and the feature hears of none.
+                guard let known = MapCamera(hostValue: sent.last ?? value), !moved.isSame(as: known) else { return }
                 sent.append(moved.hostValue)
                 send("camera:" + moved.hostValue)
             }),
@@ -65,8 +68,8 @@ package struct HostMap: View {
         // A move the feature didn't take (its bounds, or no zooming) sends
         // no new value: the map goes back to the feature's when it rests.
         .task(id: [value, camera.hostValue]) {
-            guard value != camera.hostValue, (try? await Task.sleep(for: .milliseconds(300))) != nil,
-                  let feature = MapCamera(hostValue: value) else { return }
+            guard let feature = MapCamera(hostValue: value), !camera.isSame(as: feature),
+                  (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
             sent = []
             camera = feature
         }
@@ -75,6 +78,12 @@ package struct HostMap: View {
 }
 
 extension MapCamera {
+    /// The same but for rounding: a hundredth of a point at the closest zoom.
+    func isSame(as other: MapCamera) -> Bool {
+        abs(latitude - other.latitude) < 1e-8 && abs(longitude - other.longitude) < 1e-8
+            && abs(zoom - other.zoom) < 1e-6 && abs(bearing - other.bearing) < 1e-6 && abs(tilt - other.tilt) < 1e-6
+    }
+
     var hostValue: String { "\(latitude),\(longitude),\(zoom),\(bearing),\(tilt)" }
 
     init?(hostValue: String) {
