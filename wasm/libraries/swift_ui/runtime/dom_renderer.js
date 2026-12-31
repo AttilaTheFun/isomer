@@ -1150,7 +1150,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // A browser's own date or time field. A date typed is half of one at first
   // ("0002" of "2027") or none, so it stays the field's while it is typed: sent
   // at once within the range, and past it only as the field is left, for the
-  // core to bring back. (Written into it, the core's value would end the typing.)
+  // core to bring back; a year left unfinished is dropped. (Written into it, the core's value would end the typing.)
   function DateField({ own, type, value, min, max, send }) {
     const [text, setText] = R.useState(value);
     const taken = R.useRef(value);
@@ -1162,13 +1162,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       sent.current.splice(0, echo < 0 ? sent.current.length : echo + 1);
       if (echo < 0) setText(value);
     }, [value]);
-    const outside = (typed) => (min && typed < min) || (max && typed > max) || (type === "date" && typed < "1000");
+    const unfinished = (typed) => !typed || (type === "date" && typed < "1000");
+    const outside = (typed) => (min && typed < min) || (max && typed > max);
     return h("input", {
       ...own, type, value: text, ...(min ? { min } : {}), ...(max ? { max } : {}),
       onChange: (e) => {
         const typed = e.target.value;
         setText(typed);
-        if (!typed || outside(typed)) return;
+        if (unfinished(typed) || outside(typed)) return;
         sent.current.push(typed);
         send(typed);
       },
@@ -1177,7 +1178,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         // What it shows is the app's again, whatever became of what was sent.
         sent.current = [];
         setText(value);
-        if (typed && outside(typed)) send(typed);
+        if (!unfinished(typed) && outside(typed)) send(typed);
       },
     });
   }

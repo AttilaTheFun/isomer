@@ -62,5 +62,26 @@ for (const [components, types] of [["date", ["date"]], ["time", ["time"]], ["dat
   check("a time too", [sent.splice(0), time.value], [["time:08:00"], "12:00"]);
 }
 
+// A year left unfinished is no date: the field shows the app's again and sends
+// nothing, whatever limits there are.
+for (const limits of [{}, { maxDate: "2027-03-20" }, { minDate: "2026-03-10" }]) {
+  const sent = [];
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent: (id, value) => sent.push(value) });
+  renderer.render({ k: "stack", axis: "v", ch: [{
+    k: "hostView", view: "datepicker", v: "2026-03-12", edit: "date", params: { title: "Due", components: "date", time: "12:00", ...limits },
+  }] });
+  await committed();
+  const [date] = container.all().filter((element) => element.localName === "input");
+  for (const typed of ["0002-04-15", ""]) {
+    date.value = typed;
+    date.dispatchEvent({ type: "input", target: date });
+    await committed();
+    date.dispatchEvent({ type: "focusout", target: date });
+    await committed();
+    check(`${typed || "nothing"} left in it, limits ${JSON.stringify(limits)}`, [sent.splice(0), date.value], [[], "2026-03-12"]);
+  }
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
