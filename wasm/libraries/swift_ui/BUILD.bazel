@@ -225,7 +225,11 @@ swift_library(
     alwayslink = True,
     copts = _WASM_COPTS + LIBRARY_EVOLUTION_COPTS,
     linkopts = select({
-        "@platforms//os:wasi": ["@$(location :hot_exports)"],
+        "@platforms//os:wasi": [
+            "@$(location :hot_exports)",
+            # What runs the guest's tasks, off the host's queue.
+            "-Wl,--export-if-defined=swift_ffi_task_run",
+        ],
         "//conditions:default": [],
     }),
     module_name = "HotBridge",
@@ -236,7 +240,7 @@ swift_library(
     ] + select({
         # Natively (a host-configuration analysis, or apple/compiled): the
         # host callbacks' C struct (apple/libraries/native_runtime).
-        "@platforms//os:wasi": [],
+        "@platforms//os:wasi": ["//swift_ffi/swift_ffi"],
         "//conditions:default": ["//apple/libraries/native_runtime:iso_hot_native"],
     }),
 )

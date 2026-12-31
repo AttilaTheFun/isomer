@@ -605,6 +605,11 @@ extension Toggle: _PrimitiveView {
         toggle.identityPath = ctx.path
         // `.tint`: the switch's colour while it is on.
         toggle.tint = ctx.env.tint
+        // `.labelsHidden()`: the switch alone, its label read out.
+        if ctx.env.labelsHidden {
+            toggle.accessibilityLabel = (label as? Text)?.content
+            return toggle
+        }
         // Label leading, switch trailing (the row fills its width, as in
         // SwiftUI); a spacer between keeps the switch at the trailing edge.
         let row = RenderNode(kind: .stack(.horizontal))
@@ -612,7 +617,12 @@ extension Toggle: _PrimitiveView {
         row.stackSpacing = 10
         row.expandsWidth = true
         let gap = RenderNode(kind: .spacer(nil))
+        // Along the row alone, or a drawn row takes height from a Spacer below.
+        gap.spacerAxis = .horizontal
         row.children = [labelNode, gap, toggle]
+        // Hosts with the system's Toggle draw it with the label (host hint
+        // "native"): in a List its switch takes no height from the row.
+        row.hostHints.append(("native", "toggle"))
         return row
     }
 }

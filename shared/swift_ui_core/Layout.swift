@@ -203,6 +203,11 @@ private func measureUnremembered(_ node: RenderNode, proposal: ProposedSize, ctx
     return size
 }
 
+/// A symbol's `.imageScale`, where it isn't the usual medium.
+private func symbolScale(_ node: RenderNode) -> String? {
+    node.hostHints.first { $0.0 == "imageScale" && $0.1 != "medium" }?.1
+}
+
 // These control images can have vector metrics outside the portable catalogue.
 // Drawing must use the same exceptions or it can stretch a vector into text bounds.
 func controlSymbolSize(_ node: RenderNode, name: String, measure: ((String, Double) -> CGSize?)?) -> CGSize? {
@@ -214,7 +219,7 @@ func controlSymbolSize(_ node: RenderNode, name: String, measure: ((String, Doub
     // in the portable catalogue. Size the image from its native metrics.
     if Renderer.current.componentStyle == .swiftUI,
        name == "square" || name == "checkmark.square.fill",
-       !node.hostHints.contains(where: { $0.0 == "imageScale" }) {
+       symbolScale(node) == nil {
         return measure?(name, node.font.size)
     }
     return nil
@@ -229,7 +234,7 @@ private func drawnSymbolSize(_ node: RenderNode, ctx: LayoutContext) -> CGSize? 
         let side = node.font.size * 1.15
         return CGSize(width: side, height: side)
     }
-    let scale = node.hostHints.first { $0.0 == "imageScale" }?.1
+    let scale = symbolScale(node)
     if scale == nil, let size = ctx.symbolSize?(name, node.font.size) { return size }
     return symbol.size(fontSize: node.font.size, scale: scale)
 }

@@ -77,16 +77,26 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(host.launches, 1, "one runtime for both pages")
         XCTAssertTrue(asked.contains("reduceMotion"), "a page asks its host for the system's settings: \(asked)")
 
-        // A tap on the Storybook page draws it, not the corpus page (both
-        // done drawing on their own first).
-        try await quiet { storybookFrames.count + corpusFrames.count }
-        let id = try XCTUnwrap(TapTargets.ids(storybookFrames).first, "no tap target on the Storybook page")
-        let before = (storybookFrames.count, corpusFrames.count)
+        // A tap on the Storybook page draws it (done drawing on its own
+        // first).
+        try await quiet { storybookFrames.count }
+        let id = try XCTUnwrap(TapTargets.unselectedRow(storybookFrames), "no tap target on the Storybook page")
+        let before = storybookFrames.count
         first?.send(id: id, value: "")
-        try await settle { storybookFrames.count > before.0 }
-        try await quiet { storybookFrames.count + corpusFrames.count }
-        XCTAssertGreaterThan(storybookFrames.count, before.0, "the tap drew the Storybook page")
-        XCTAssertEqual(corpusFrames.count, before.1, "and not the corpus page")
+        try await settle { storybookFrames.count > before }
+        try await quiet { storybookFrames.count }
+        XCTAssertGreaterThan(storybookFrames.count, before, "the tap drew the Storybook page")
+
+        // And one on the corpus page not the Storybook page, which draws
+        // nothing on its own (the corpus page does: a task of its own taps
+        // its parts for as long as it is open).
+        let corpusID = try XCTUnwrap(TapTargets.ids(corpusFrames).first, "no tap target on the corpus page")
+        let drawn = (storybookFrames.count, corpusFrames.count)
+        second.send(id: corpusID, value: "")
+        try await settle { corpusFrames.count > drawn.1 }
+        try await quiet { storybookFrames.count }
+        XCTAssertGreaterThan(corpusFrames.count, drawn.1, "the corpus page draws")
+        XCTAssertEqual(storybookFrames.count, drawn.0, "and not the Storybook page")
 
         // Let go and opened again: its module reused.
         first = nil
@@ -141,7 +151,7 @@ final class PageHostTests: XCTestCase {
         let a = FrameLog(), b = FrameLog()
         let pageA = try await host.open(page: storybook, width: 1024, height: 768) { a.bytes += $0 }
         try await quiet { a.bytes.count }
-        let id = try XCTUnwrap(TapTargets.ids(a.bytes).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(a.bytes), "no tap target")
         let before = a.bytes.count
 
         let opening = Task { try await host.open(page: corpus, width: 390, height: 844) { b.bytes += $0 } }
@@ -179,7 +189,7 @@ final class PageHostTests: XCTestCase {
         XCTAssertEqual(page?.phase, 0, "shown again: active")
         XCTAssertEqual(page?.handle, handle, "the same feature, not a new one")
 
-        let id = try XCTUnwrap(TapTargets.ids(frames).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(frames), "no tap target")
         let before = frames.count
         page?.send(id: id, value: "")
         try await settle { frames.count > before }
@@ -204,7 +214,7 @@ final class PageHostTests: XCTestCase {
         XCTAssertNotEqual(pageA.handle, pageB.handle)
         XCTAssertEqual(host.modulesLoaded, 1, "one module for both pages")
         try await quiet { a.bytes.count + b.bytes.count }
-        let id = try XCTUnwrap(TapTargets.ids(a.bytes).first, "no tap target")
+        let id = try XCTUnwrap(TapTargets.unselectedRow(a.bytes), "no tap target")
         let before = (a.bytes.count, b.bytes.count)
         pageA.send(id: id, value: "")
         try await settle { a.bytes.count > before.0 }

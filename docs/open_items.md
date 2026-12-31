@@ -135,12 +135,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 
 ## WasmView on Apple (T1)
 
-- **`Map` in a reactor under WasmView is its placeholder**, with either
-  renderer: the guest draws the real map only when its host says it draws
-  `map` host views (`iso_hot_configure` `maps` = `drawn`, 0.38), and
-  neither Apple renderer does yet. The SwiftUI tree renderer would show
-  SwiftMap's Apple view for the node; the GPU one (GPUTreeServicesHost)
-  would draw its tiles, as the Linux and Windows loaders do. In a web page
+- **`Map` in a reactor under WasmView is its placeholder with the GPU
+  renderer** (`renderer: .gpu`): GPUTreeServicesHost would draw its tiles,
+  as the Linux and Windows loaders do. The SwiftUI tree renderer shows
+  SwiftMap's Apple view, in an app that links a map engine
+  (`--@isomer//shared:map_engine_apple`). In a web page
   the DOM renderer's maps are the page's (map_surface.js, 0.76); a project
   drawn on WebGPU (project_renderer.js) still has the placeholder.
 - **The SwiftUI tree view differs from Apple's SwiftUI** in the Storybook

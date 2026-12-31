@@ -167,23 +167,28 @@ public struct Map {
                     camera: $camera,
                     annotationsSpec: Self.annotationsSpec(annotations),
                     polygonsSpec: Self.polygonsSpec(polygons),
-                    polylinesSpec: Self.polylinesSpec(polylines)
+                    polylinesSpec: Self.polylinesSpec(polylines),
+                    onAnnotationTap: { id in
+                        if let annotation = annotations.first(where: { Self.specSafe($0.id) == id }) { onAnnotationTap?(annotation) }
+                    }
                 )
                 // Tile-source attribution (ODbL requires it over the map).
-                VStack {
-                    Spacer()
-                    HStack {
+                if !Renderer.hostMapsNameTheirSource {
+                    VStack {
                         Spacer()
-                        Text("© OpenStreetMap contributors")
-                            .font(.caption)
-                            // Dark on the light box in either scheme: the
-                            // attribution must stay legible over the map.
-                            .foregroundColor(Color(white: 0.25))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color(white: 1, opacity: 0.75))
-                            .cornerRadius(4)
-                            .padding(6)
+                        HStack {
+                            Spacer()
+                            Text("© OpenStreetMap contributors")
+                                .font(.caption)
+                                // Dark on the light box in either scheme: the
+                                // attribution must stay legible over the map.
+                                .foregroundColor(Color(white: 0.25))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(Color(white: 1, opacity: 0.75))
+                                .cornerRadius(4)
+                                .padding(6)
+                        }
                     }
                 }
             }
@@ -272,17 +277,29 @@ public struct Map {
 /// as MapOverlaySpec strings in params; gestures come back as
 /// "pan:dx,dy" / "zoom:dy,ax,ay,w,h" commands through onValueChanged and
 /// land in the camera binding (screen-space math here — no engine coupling,
-/// so any host renderer gets drag-pan and wheel-zoom for free). A "map" node
+/// so any host renderer gets drag-pan and wheel-zoom for free). A host with
+/// a map view of its own sends "camera:<the value>" as it moves, and
+/// "tap:<id>" for a marker. A "map" node
 /// takes the space it is offered, both ways, as SwiftUI's Map does.
-struct MapHostView: PlatformViewRepresentable {
+package struct MapHostView: PlatformViewRepresentable {
     let camera: Binding<MapCamera>
     let annotationsSpec: String
     let polygonsSpec: String
     let polylinesSpec: String
+    let onAnnotationTap: (String) -> Void
 
-    var kind: String { "map" }
+    package init(camera: Binding<MapCamera>, annotationsSpec: String = "", polygonsSpec: String = "", polylinesSpec: String = "",
+                 onAnnotationTap: @escaping (String) -> Void = { _ in }) {
+        self.camera = camera
+        self.annotationsSpec = annotationsSpec
+        self.polygonsSpec = polygonsSpec
+        self.polylinesSpec = polylinesSpec
+        self.onAnnotationTap = onAnnotationTap
+    }
 
-    var parameters: [String: String] {
+    package var kind: String { "map" }
+
+    package var parameters: [String: String] {
         [
             "annotations": annotationsSpec,
             "polygons": polygonsSpec,
@@ -290,19 +307,27 @@ struct MapHostView: PlatformViewRepresentable {
         ]
     }
 
-    var value: String {
+    package var value: String {
         let value = camera.wrappedValue
         return "\(value.latitude),\(value.longitude),\(value.zoom),\(value.bearing),\(value.tilt)"
     }
 
-    func onValueChanged(_ command: String) {
-        Self.applyGesture(command, to: camera)
+    package func onValueChanged(_ command: String) {
+        if command.hasPrefix("tap:") {
+            onAnnotationTap(String(command.dropFirst(4)))
+        } else {
+            Self.applyGesture(command, to: camera)
+        }
     }
 
     /// Runtime gesture commands -> camera-binding updates.
     static func applyGesture(_ command: String, to binding: Binding<MapCamera>) {
         var camera = binding.wrappedValue
-        if command.hasPrefix("pan:") {
+        if command.hasPrefix("camera:") {
+            let parts = command.dropFirst(7).split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 5, parts.allSatisfy(\.isFinite) else { return }
+            camera = MapCamera(latitude: parts[0], longitude: parts[1], zoom: parts[2], bearing: parts[3], tilt: parts[4])
+        } else if command.hasPrefix("pan:") {
             let parts = command.dropFirst(4).split(separator: ",").compactMap { Double($0) }
             guard parts.count == 2 else { return }
             camera.pan(deltaX: parts[0], deltaY: parts[1])

@@ -22,6 +22,8 @@ struct DrawnPopUpList {
     var menuLabel: RenderNode? = nil
     var hideIndicator = false
     let rows: [String]
+    /// The rows that can't be chosen, by index.
+    var disabledRows: Set<Int> = []
     /// Index of the check-marked row, or nil (menus have no selection).
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
@@ -77,6 +79,7 @@ struct DrawnPopUpList {
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .disabled(disabledRows.contains(index))
                     if index < rows.count - 1 {
                         Divider()
                     }
@@ -274,6 +277,7 @@ struct DrawnDatePicker {
         return HStack(spacing: 6) {
             if !title.isEmpty {
                 Text(title).foregroundColor(.primary)
+                if Runtime.shared.compactWidth { Spacer(minLength: 0) }
             }
             if showsDate, day.count == 3 {
                 Button(action: { dateOpen = true }) { face(date) }

@@ -128,6 +128,37 @@ for (const [name, node] of [
   }
 }
 {
+  // A `Menu`'s and a `.contextMenu`'s items: symbols, a red one, disabled ones.
+  const press = (name) => document.dispatchEvent({ type: "keydown", key: name, target: document.activeElement, preventDefault() {}, stopPropagation() {} });
+  const looks = (rows) => rows.map((row) => [row.children[0].textContent, row.children.length, String(row.style.cssText).includes("#ff383c"),
+                                             String(row.style.cssText).includes("opacity"), read(row, "aria-disabled")]);
+  const expected = [["Off", 1, false, true, "true"], ["Rename", 2, false, false, null], ["Gone", 1, false, true, "true"], ["Delete", 2, true, false, null]];
+  events.length = 0;
+  const container = body.appendChild(new FakeNode("div"));
+  createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) }).render({ k: "stack", axis: "v", ch: [
+    { k: "hostView", view: "menu", v: "0", edit: "edit", options: ["More", "Off", "Rename", "Gone", "Delete"],
+      params: { label: "More", symbols: "\npencil\n\ntrash", roles: "\n\n\ndestructive", disabledItems: "1\n\n1\n" } },
+    box({ tap: undefined, params: { ctxmenu: "ctx", ctxitems: ["0\x1eOff\x1e\x1e\x1e\x1e1", "1\x1eRename\x1epencil\x1e\x1e",
+                                                               "2\x1eGone\x1e\x1e\x1e\x1e1", "3\x1eDelete\x1etrash\x1ed\x1e"].join("\x1f") } })] });
+  await committed();
+  const button = container.all().find((element) => element.localName === "button");
+  const row = container.all().find((element) => element.listeners.contextmenu);
+  const open = async (element, type, more) => { send(element, type, more); await committed(); return body.children.at(-1).children; };
+  let rows = await open(button, "click", { detail: 0 });
+  check("a menu's items show their symbol, their role and what is disabled", looks(rows), expected);
+  const path = [rows.indexOf(document.activeElement), ...["ArrowDown", "ArrowDown", "ArrowUp"].map((name) => { press(name); return rows.indexOf(document.activeElement); })];
+  check("the arrows pass over disabled ones", path, [1, 3, 1, 3]);
+  rows[0].click();
+  check("a disabled one does nothing, and the menu stays", [events, rows[0].isConnected], [[], true]);
+  rows[3].click();
+  check("another is chosen", [events, rows[0].isConnected], [[["edit", "4"]], false]);
+  rows = await open(row, "contextmenu", { clientX: 10, clientY: 10 });
+  check("a context menu's items look the same", looks(rows), expected);
+  rows[2].click();
+  rows[1].click();
+  check("and do", events, [["edit", "4"], ["ctx", "1"]]);
+}
+{
   // What a button's key presents has the focus, and gives it back to the
   // button, which is drawn anew around it.
   const container = body.appendChild(new FakeNode("div"));
