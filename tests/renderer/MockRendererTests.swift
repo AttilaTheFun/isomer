@@ -4083,6 +4083,72 @@ func checkNativeChrome(_ mock: MockRenderer) {
            && split["sidebarWidthMax"] == "440", "the split carries its style and the sidebar's bounds (got \(split))")
 }
 
+/// The same buttons in a context menu, in swipe actions and in a menu, each
+/// with something else around it.
+nonisolated(unsafe) var modifiedButtonTaps: [String] = []
+
+struct ModifiedButtonsScreen: View {
+    struct Quiet: ViewModifier {
+        func body(content: Content) -> some View { content.tint(.orange).accessibilityHint("Quiet") }
+    }
+    struct OwnButton: View {
+        @Environment(\.isEnabled) private var isEnabled
+        var body: some View { Button(isEnabled ? "Own" : "Off") { modifiedButtonTaps.append("own") } }
+    }
+    @ViewBuilder var buttons: some View {
+        Button(role: .destructive) { modifiedButtonTaps.append("delete") } label: { Label("Delete", systemImage: "trash") }
+            .accessibilityLabel("Delete Counter")
+        Button("Quiet") { modifiedButtonTaps.append("quiet") }.modifier(Quiet())
+        Button("Padded") { modifiedButtonTaps.append("padded") }.padding(4).accessibilityIdentifier("padded")
+        AnyView(Button("Wrapped") { modifiedButtonTaps.append("wrapped") })
+        OwnButton()
+        OwnButton().disabled(true)
+    }
+    var body: some View {
+        VStack {
+            List { Text("Row").contextMenu { buttons } }
+            List { Text("Row").swipeActions { buttons } }
+            Menu("More") { buttons }
+        }
+    }
+}
+
+@MainActor
+func checkModifiedButtonsInMenus(_ mock: MockRenderer) {
+    Runtime.shared.installRootView { ModifiedButtonsScreen() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let encoder = FlatTreeEncoder()
+    var buffer = ByteBuffer(bytes: encoder.encode(root: mock.lastTree!))
+    let root = getRoot(byteBuffer: &buffer) as IsoFlat_Node
+    let titles = ["Delete", "Quiet", "Padded", "Wrapped", "Own", "Off"]
+    func check(_ place: String, _ found: [String], first: Int, id: String?) {
+        expect(found == titles, "\(place): every button is there, whatever is around it (got \(found))")
+        modifiedButtonTaps = []
+        for index in titles.indices { encoder.handlers[id ?? ""]?("\(index + first)") }
+        expect(modifiedButtonTaps == ["delete", "quiet", "padded", "wrapped", "own"],
+               "\(place): each does its own, a disabled one nothing (got \(modifiedButtonTaps))")
+    }
+    for (place, key, list) in [("context menu", "ctxmenu", "ctxitems"), ("swipe actions", "swipe", "swipeTrailing")] {
+        // Per item: its index, title, symbol, "d" for destructive, tint.
+        let items = (findParam(root, key: list) ?? "").split(separator: "\u{1F}")
+            .map { $0.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init) }
+        check(place, items.map { $0[1] }, first: 0, id: findParam(root, key: key))
+        guard items.count == titles.count else { continue }
+        expect(items[0][2] == "trash" && items.map { $0[3] } == ["d", "", "", "", "", ""],
+               "\(place): the symbol and the role of a button with an accessibility label (got \(items))")
+        expect(items[1][4].hasPrefix("#") && items[2][4].isEmpty, "\(place): the tint an app's own modifier sets, on its button alone (got \(items))")
+    }
+    var menu: IsoFlat_Node?
+    func findMenu(_ node: IsoFlat_Node) {
+        if node.kind == .hostview, node.view == "menu" { menu = node }
+        for i in 0..<node.ch.count { findMenu(node.ch[i]) }
+    }
+    findMenu(root)
+    // The first option is the menu's own label.
+    check("menu", (0..<(menu?.options.count ?? 0)).dropFirst().map { menu!.options[$0] ?? "" }, first: 1, id: menu?.edit)
+    expect(menu?.params.first { $0.key == "roles" }?.value?.hasPrefix("destructive\n") == true, "menu: the role")
+}
+
 /// A string literal given to Text is a LocalizedStringKey: its markdown
 /// styles the text and its links (bracketed and bare) are links; a String
 /// variable stays as it is, and so does what is interpolated.
@@ -4789,6 +4855,7 @@ struct Main {
         checkCappedScrollGreediness(mock)
         checkScrollPhaseOnAppear(mock)
         checkNativeChrome(mock)
+        checkModifiedButtonsInMenus(mock)
         checkMarkdownLiteral(mock)
         checkLiteralTitles(mock)
         checkObservation(mock)

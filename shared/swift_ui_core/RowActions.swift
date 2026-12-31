@@ -8,14 +8,16 @@ public enum HorizontalEdge: Sendable, Equatable {
     case trailing
 }
 
-/// One row action: a button's title, its symbol (a `Label`'s), whether it is
-/// destructive, its `.tint` (a swipe button's colour), and what it does.
+/// One action of a row or a menu: a button's title, its symbol (a `Label`'s),
+/// its role, its `.tint` (a swipe button's colour), and what it does.
 struct RowActionItem {
     var title: String
     var symbol: String?
-    var destructive: Bool
+    var role: ButtonRole?
     var tint: Color? = nil
     var action: () -> Void
+
+    var destructive: Bool { role == .destructive }
 }
 
 extension View {
@@ -59,32 +61,48 @@ extension View {
     }
 }
 
+/// The buttons of a menu, a context menu or a row's swipe actions, in order,
+/// through whatever is around them: modifiers (Isomer's and the app's own),
+/// `AnyView`, an environment (`.tint(.orange)`), and views of the app's own,
+/// whose properties are connected first as a build connects them.
 @MainActor
 func collectRowActions(_ view: any View, ctx: inout BuildContext, into items: inout [RowActionItem]) {
-    if let button = view as? _AnyButton {
-        var sub = ctx.descend("lbl")
-        let node = buildNode(view: button._labelView, ctx: &sub)
-        items.append(RowActionItem(title: firstTextIn(node) ?? "", symbol: firstSymbolIn(node),
-                                   destructive: button._role == .destructive, tint: ctx.env.tint, action: button._action))
-        return
-    }
-    // An environment modifier around a button (`.tint(.orange)` is one):
-    // the button is inside it, with the environment it sets.
-    if let environment = view as? _EnvironmentModifier {
-        var sub = ctx
-        environment.transform(&sub.env)
-        collectRowActions(environment.child, ctx: &sub, into: &items)
-        return
-    }
-    if let multi = view as? _MultiView {
-        for entry in multi.childViews() {
-            var sub = ctx.descend(entry.suffix)
-            collectRowActions(entry.view, ctx: &sub, into: &items)
+    // (An app's own view is none of ours: FieldRecords.swift.)
+    if _mayConformInternally(type(of: view)) {
+        if let button = view as? _AnyButton {
+            var sub = ctx.descend("lbl")
+            let node = buildNode(view: button._labelView, ctx: &sub)
+            // A disabled button does nothing, as a drawn one.
+            items.append(RowActionItem(title: firstTextIn(node) ?? "", symbol: firstSymbolIn(node), role: button._role,
+                                       tint: ctx.env.tint, action: ctx.env.isEnabled ? button._action : {}))
+            return
         }
-        return
+        if let environment = view as? _EnvironmentModifier {
+            var sub = ctx
+            environment.transform(&sub.env)
+            collectRowActions(environment.child, ctx: &sub, into: &items)
+            return
+        }
+        if let multi = view as? _MultiView {
+            for entry in multi.childViews() {
+                var sub = ctx.descend(entry.suffix)
+                collectRowActions(entry.view, ctx: &sub, into: &items)
+            }
+            return
+        }
+        if let modified = view as? _ModifiedView {
+            collectRowActions(modified.child, ctx: &ctx, into: &items)
+            return
+        }
+        if let any = view as? AnyView {
+            collectRowActions(any.wrapped, ctx: &ctx, into: &items)
+            return
+        }
     }
-    if let modified = view as? _ModifiedView {
-        collectRowActions(modified.child, ctx: &ctx, into: &items)
+    if _viewKind(view).isComposite {
+        let body = _connectedBody(of: view, ctx: ctx)
+        var sub = ctx.descend(typeName(view))
+        collectRowActions(body, ctx: &sub, into: &items)
     }
 }
 
