@@ -3845,10 +3845,11 @@ private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy) {
     hostScrollTo(request, proxy: proxy) { $0 }
 }
 
-private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy, named id: (String) -> some Hashable) {
+private func hostScrollTo<ID: Hashable>(_ request: String?, proxy: ScrollViewProxy, named id: (String) -> ID) {
     guard let request else { return }
     let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     guard let target = parts.first, !target.isEmpty else { return }
+    let row = id(target)
     let anchor: UnitPoint?
     switch parts.count > 2 ? parts[2] : "auto" {
     case "top": anchor = .top
@@ -3858,9 +3859,9 @@ private func hostScrollTo(_ request: String?, proxy: ScrollViewProxy, named id: 
     }
     // Eased only when the app scrolled inside `withAnimation` ("a").
     if parts.count > 3, parts[3] == "a" {
-        withAnimation { proxy.scrollTo(id(target), anchor: anchor) }
+        withAnimation { proxy.scrollTo(row, anchor: anchor) }
     } else {
-        proxy.scrollTo(id(target), anchor: anchor)
+        proxy.scrollTo(row, anchor: anchor)
     }
 }
 

@@ -150,8 +150,6 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
     width (5 fixed columns where Apple fits 4);
   - `Stepper`'s buttons are tinted, not Apple's grey ones;
   - `ProgressView` centres its label;
-  - `OutlineGroup`'s rows put the disclosure chevron first, without
-    Apple's trailing one;
   - `ContentUnavailableView`'s description is smaller than Apple's.
 
 ## Android (T2)
@@ -284,6 +282,12 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   its label) shows its title alone beside the hosts' own pickers
   (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
 
+- **A `DisclosureGroup` behind a modifier is one row of its `List`** (0.89;
+  `collectRowSlots`, shared/swift_ui_core/Scroll.swift). On its own, tagged,
+  or under a modifier that only changes the environment (`.font`, `.tint`,
+  `.listRowBackground`), its content's rows are the list's, as in SwiftUI;
+  behind `.contextMenu`, `.swipeActions` or `.padding` it is still drawn in
+  one row, its chevron first. A group in a `Form` outside any `Section` too.
 - **A `ControlGroup` on a page does more than SwiftUI's** (0.89;
   shared/swift_ui_core/ControlGroup.swift). iOS 27.2 draws it as a segmented
   control of its buttons, and a toggle or a menu in it as a segment that is

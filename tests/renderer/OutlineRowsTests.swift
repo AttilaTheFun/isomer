@@ -3,10 +3,19 @@
 import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
+import Combine
 
 private struct Leaf: Identifiable {
     let id: String
     var under: [Leaf]?
+}
+
+/// What the lists here write: observed, as an app's model is, so a change is
+/// seen by the frame after it.
+@MainActor
+private final class Chosen: ObservableObject {
+    @Published var row: String?
+    @Published var open = true
 }
 
 @MainActor
@@ -19,8 +28,11 @@ func checkOutlineRows(_ mock: MockRenderer) {
             DisclosureGroup(isExpanded: $open) { Text("in \(name)") } label: { Text(name) }
         }
     }
+    /// Each a view of its own: nothing the one before had open stays so.
+    var round = 0
     func show(_ view: some View) -> HostFrame {
-        Runtime.shared.installRootView { view }
+        round += 1
+        Runtime.shared.installRootView { view.id("outline \(round)") }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
         return HostFrame(mock.lastTree!)
     }
@@ -50,18 +62,25 @@ func checkOutlineRows(_ mock: MockRenderer) {
         return settled()
     }
 
+    /// The view that owns what the list writes.
+    struct Owner<Content: View>: View {
+        @ObservedObject var chosen: Chosen
+        @ViewBuilder let content: (ObservedObject<Chosen>.Wrapper) -> Content
+        var body: some View { content($chosen) }
+    }
+    let chosen = Chosen()
+
     // Groups in a list, nested, with the state their own.
-    var bound = true
-    var frame = show(List {
+    var frame = show(Owner(chosen: chosen) { model in List {
         Text("Above")
         DisclosureGroup("Group") {
             Text("One")
             DisclosureGroup("Inner") { Text("Deep") }
             ForEach(0 ..< 2) { Text("Each \($0)") }
         }
-        DisclosureGroup("Bound", isExpanded: Binding(get: { bound }, set: { bound = $0 })) { Text("Held") }
+        DisclosureGroup("Bound", isExpanded: model.open) { Text("Held") }
         Text("Below")
-    })
+    } })
     expect(rows(frame) == ["Above", "+Group", "-Bound", ">Held", "Below"], "a group is a row, and its content's while it is open: \(rows(frame))")
     frame = press(frame, "Group")
     expect(rows(frame) == ["Above", "-Group", ">One", ">+Inner", ">Each 0", ">Each 1", "-Bound", ">Held", "Below"], "it opens to rows of the list's: \(rows(frame))")
@@ -72,8 +91,7 @@ func checkOutlineRows(_ mock: MockRenderer) {
     frame = press(frame, "Group")
     expect(rows(frame).contains(">>Deep"), "what was open in it is open again: \(rows(frame))")
     frame = press(frame, "Bound")
-    Runtime.shared.setNeedsRender()
-    expect(!bound && !rows(settled()).contains(">Held"), "a group with a binding writes it")
+    expect(!chosen.open && !rows(frame).contains(">Held"), "a group with a binding writes it")
 
     // Rows found through a ForEach and the app's own views.
     frame = show(List { ForEach(["a1", "b2", "c3"], id: \.self) { Folder(name: $0) } })
@@ -91,24 +109,23 @@ func checkOutlineRows(_ mock: MockRenderer) {
     expect(rows(frame) == ["-Docs", ">Guide", ">-Parts", ">>Bolt", "Readme", "+Empty"], "and opens: \(rows(frame))")
     expect(cells(frame).filter { $0.tap == nil }.map(words) == ["Guide", "Bolt", "Readme"], "a row without children takes no tap")
 
-    var picked: String?
-    frame = show(List(tree, children: \.under, selection: Binding(get: { picked }, set: { picked = $0 })) { Text($0.id) })
+    frame = show(Owner(chosen: chosen) { model in List(tree, children: \.under, selection: model.row) { Text($0.id) } })
     frame = press(frame, "Docs")
-    expect(picked == "Docs" && rows(frame).first == "+Docs", "with a selection a tap chooses the row: \(picked ?? "nil"), \(rows(frame))")
+    expect(chosen.row == "Docs" && rows(frame).first == "+Docs", "with a selection a tap chooses the row: \(chosen.row ?? "nil"), \(rows(frame))")
     frame = press(frame, "Docs", chevron: true)
-    expect(picked == "Docs" && rows(frame).prefix(2) == ["-Docs", ">Guide"], "and the chevron opens it: \(rows(frame))")
+    expect(chosen.row == "Docs" && rows(frame).prefix(2) == ["-Docs", ">Guide"], "and the chevron opens it: \(rows(frame))")
     frame = press(frame, "Guide")
-    expect(picked == "Guide", "a row in it is chosen: \(picked ?? "nil")")
+    expect(chosen.row == "Guide", "a row in it is chosen: \(chosen.row ?? "nil")")
 
     // A group's tag is its own row's; one on its label is no row's.
-    frame = show(List(selection: Binding(get: { picked }, set: { picked = $0 })) {
+    frame = show(Owner(chosen: chosen) { model in List(selection: model.row) {
         DisclosureGroup("Outer") { Text("Three").tag("three") }.tag("outer")
         DisclosureGroup { Text("Four").tag("four") } label: { Text("Label").tag("label") }
-    })
+    } })
     frame = press(frame, "Outer")
-    expect(picked == "outer" && rows(frame) == ["+Outer", "+Label"], "a tagged group is chosen: \(picked ?? "nil"), \(rows(frame))")
+    expect(chosen.row == "outer" && rows(frame) == ["+Outer", "+Label"], "a tagged group is chosen: \(chosen.row ?? "nil"), \(rows(frame))")
     frame = press(frame, "Label")
-    expect(picked == "outer" && rows(frame) == ["+Outer", "-Label", ">Four"], "one without a tag opens: \(picked ?? "nil"), \(rows(frame))")
+    expect(chosen.row == "outer" && rows(frame) == ["+Outer", "-Label", ">Four"], "one without a tag opens: \(chosen.row ?? "nil"), \(rows(frame))")
 
     // Disabled, it stays as it is.
     frame = show(List { DisclosureGroup("Off") { Text("Hidden") }.disabled(true) })

@@ -563,7 +563,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-chevron{flex:none;position:relative}" +
       ".iso-chevron[data-tap]::before{content:'';position:absolute;inset:-13px -16px -13px -4px}" +
       ".iso-sb-row{position:relative}" +
-      ".iso-sb-row .iso-chevron{position:absolute;left:calc(var(--iso-indent,0px) + 1px);top:0;bottom:0;padding:0!important;font-size:9px;transform:scale(0.7)}" +
+      ".iso-sb-row .iso-chevron{position:absolute!important;left:calc(var(--iso-indent,0px) - 3px);top:0;bottom:0;padding:0!important;transform:scale(0.7)}" +
       ".iso-sb-row .iso-chevron[data-tap]::before{inset:0 -4px 0 -10px}" +
       ".iso-sb-row:hover:not(.iso-sb-selected){background:rgba(120,120,128,0.12)}" +
       ".iso-sb-selected,.iso-sb-selected *{color:#fff !important}" +
@@ -5646,6 +5646,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               if (selected && !ownBg) s.background = "rgba(120,120,128,0.22)";
             } else {
               if (separators) s.borderBottom = "1px solid rgba(120,120,128,0.2)";
+              if (separators && indent) s.borderImage = `linear-gradient(to right, transparent ${indent}px, rgba(120,120,128,0.2) ${indent}px) 1`;
               if (selected && !ownBg) s.background = "rgba(0,136,255,0.18)";
             }
           }

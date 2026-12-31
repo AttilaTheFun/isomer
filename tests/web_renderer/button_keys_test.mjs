@@ -68,6 +68,17 @@ for (const [name, node] of [
   check("a disabled one says so and is passed over", [read(button, "role"), read(button, "aria-disabled"), stop(button)], ["button", "true", -1]);
 }
 {
+  // A disclosure group's own row says whether it is open; its chevron is
+  // read apart only where it has a tap of its own.
+  const row = (open, chevron) => box({ feedback: 1, params: { cell: "row", outline: open, level: "2" }, ch: [
+    { k: "stack", axis: "h", ch: [{ k: "text", v: "Group" }, { k: "box", params: { part: "chevron" }, ch: [{ k: "text", v: ">" }], ...chevron }] }] });
+  const shut = await draw(row("0")), open = await draw(row("1", { tap: "open", feedback: 1 }));
+  const chevron = (element) => element.all().find((e) => `${read(e, "class")} ${read(e, "className")}`.includes("iso-chevron"));
+  check("a disclosure group's row says it is shut or open", [read(shut, "aria-expanded"), read(open, "aria-expanded")], ["false", "true"]);
+  check("its chevron is hidden from a screen reader, or a button", [read(chevron(shut), "aria-hidden"), read(chevron(open), "role")], ["true", "button"]);
+  check("it starts 20 points further in a level", [shut.style.padding, shut.style["--iso-indent"]], ["11px 16px 11px 56px", "40px"]);
+}
+{
   const view = await draw(box({}));
   check("a tap gesture makes no button", [read(view, "role"), stop(view)], [null, -1]);
 }
