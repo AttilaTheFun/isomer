@@ -72,6 +72,9 @@ for (const [toggle, expected] of [["1", "true"], ["0", "false"], [undefined, nul
 {
   const button = await draw(box({ params: { button: "plain", disabled: "1" } }));
   check("a disabled one says so and is passed over", [read(button, "role"), read(button, "aria-disabled"), stop(button)], ["button", "true", -1]);
+  let stopped = false;
+  send(button, "click", { detail: 1, stopPropagation() { stopped = true; } });
+  check("a disabled button leaves the tap to its parent", [events, stopped], [[], false]);
 }
 {
   // A disclosure group's own row says whether it is open; its chevron is
