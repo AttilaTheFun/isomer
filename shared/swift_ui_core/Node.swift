@@ -453,6 +453,9 @@ package final class RenderNode {
     /// `.onHover`: told when a pointer comes over it and leaves (param
     /// "hover", the handler's id; "1" in, "0" out).
     var hoverAction: ((Bool) -> Void)?
+    /// A button whose style shows its press: held down or let go (param
+    /// "press", the handler's id; "1" down, "0" up or off it).
+    var pressChanged: ((Bool) -> Void)?
     /// What the hosts that can use them read and the others leave (params
     /// as they are: "blur", "help", "shortcut").
     var hostHints: [(String, String)] = []

@@ -414,6 +414,9 @@ package final class FlatTreeDecoder {
         if let tap = n.tap {
             let route = self.send
             out.tapAction = { route(tap, "") }
+            if let press = n.params.first(where: { $0.key == "press" })?.value {
+                out.pressChanged = { route(press, $0 ? "1" : "0") }
+            }
             if let count = n.params.first(where: { $0.key == "tapCount" })?.value {
                 out.tapCount = Int(count) ?? 1
             }

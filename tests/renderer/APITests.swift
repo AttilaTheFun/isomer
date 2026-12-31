@@ -3038,6 +3038,7 @@ func checkToggleStyles(_ mock: MockRenderer) {
     }
     checkKeptToggleStyles(mock)
     checkKeptControlStyles(mock)
+    checkButtonPresses(mock)
     checkStyleProperties(mock)
     checkStylePropertiesReadLater()
     // Host evidence must distinguish a button-style toggle from an
@@ -3090,6 +3091,114 @@ func checkToggleStyles(_ mock: MockRenderer) {
         frame.tap("Bold")
     }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
+}
+
+/// `configuration.isPressed`: read by a style or by a view it makes, true
+/// from the host's "1" to its "0", in that button alone; and by the renderers
+/// that draw themselves, as the pointer goes off the button and back.
+@MainActor
+private func checkButtonPresses(_ mock: MockRenderer) {
+    struct Shows: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(configuration.isPressed ? "down" : "up") }
+        }
+    }
+    struct ShowsInside: ButtonStyle {
+        struct Inside: View {
+            @Environment(\.isEnabled) var enabled
+            let configuration: Configuration
+            var body: some View {
+                HStack { configuration.label; Text(enabled ? (configuration.isPressed ? "down inside" : "up inside") : "off inside") }
+            }
+        }
+        func makeBody(configuration: Configuration) -> some View { Inside(configuration: configuration) }
+    }
+    struct Reads: ButtonStyle {
+        @Environment(\.isEnabled) var enabled
+        func makeBody(configuration: Configuration) -> some View { Text(enabled && configuration.isPressed ? "down reading" : "up reading") }
+    }
+    struct Plain: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label.padding(4) }
+    }
+    var actions: [String] = []
+    var locked = false
+    var builds = 0
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        builds += 1
+        return VStack(spacing: 0) {
+            Button("First") { actions.append("First") }.buttonStyle(Shows()).frame(width: 200, height: 40)
+            Button("Second") { actions.append("Second") }.buttonStyle(Shows()).frame(width: 200, height: 40)
+            Button("Third") { actions.append("Third") }.buttonStyle(ShowsInside()).disabled(locked).frame(width: 200, height: 40)
+            Button("Fourth") {}.buttonStyle(Reads()).frame(width: 200, height: 40)
+            Button("Fifth") {}.buttonStyle(Plain()).frame(width: 200, height: 40)
+        }
+    }
+    runtime.start(host: StubHost(), width: 200, height: 200)
+    var frame = HostFrame(mock.lastTree!)
+    func buttons() -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "pressable") == "1" } }
+    func says(_ words: String...) -> [Int] { words.map { countFlatTexts(frame.root, $0) } }
+    expect(buttons().map { param($0, "press") != nil } == [true, true, true, true, false],
+           "the host is asked about the press where the style shows it")
+    func press(_ index: Int, _ value: String) {
+        runtime.installTreeHandlers(frame.encoder.handlers)
+        runtime.hostViewEvent(id: param(buttons()[index], "press") ?? "", value: value)
+        runtime.renderFrame()
+        frame = HostFrame(mock.lastTree!)
+    }
+    expect(says("down", "up", "down inside", "up inside", "up reading") == [0, 2, 0, 1, 1], "at rest")
+    // (The check of a partial frame builds a whole one.)
+    let verify = runtime.verifyPartialFrames
+    runtime.verifyPartialFrames = false
+    let before = builds
+    press(0, "1")
+    expect(says("down", "up") == [1, 1], "the button held down, not the other of its style")
+    press(0, "0")
+    expect(says("down", "up") == [0, 2], "and let go")
+    press(2, "1")
+    expect(says("down inside", "up inside") == [1, 0], "a view the style makes reads it")
+    press(3, "1")
+    expect(says("down reading") == [1], "a style with properties of its own too")
+    press(3, "0")
+    expect(builds == before, "nothing around the button is built for its press")
+    runtime.verifyPartialFrames = verify
+    // Disabled while it is held: it isn't pressed, and its release counts.
+    locked = true
+    runtime.setNeedsRender(); runtime.renderFrame(); frame = HostFrame(mock.lastTree!)
+    expect(says("off inside") == [1], "disabled while it is held")
+    press(2, "0")
+    locked = false
+    runtime.setNeedsRender(); runtime.renderFrame(); frame = HostFrame(mock.lastTree!)
+    expect(says("down inside", "up inside") == [0, 1], "enabled again, it is up")
+
+    // Drawn by Isomer: from the pointer, off the button and back on it.
+    let tree = mock.lastTree!
+    let drawn = Runtime()
+    for decoded in [false, true] {
+        let encoder = FlatTreeEncoder()
+        var events: [(String, String)] = []
+        let decoder = FlatTreeDecoder { events.append(($0, $1)) }
+        let shown = decoded ? decoder.decode(bytes: encoder.encode(root: tree)) : tree
+        func pointer(_ kind: Int, _ y: Double) -> Bool {
+            Runtime.run(in: drawn) { drawn.pointerEvent(kind: kind, x: 100, y: y) }
+            for (id, value) in events { encoder.handlers[id]?(value) }
+            events.removeAll()
+            runtime.renderFrame()
+            return findTextInTree(mock.lastTree!, "down")
+        }
+        Runtime.run(in: drawn) {
+            Renderer.bind(MockRenderer())
+            drawn.start(host: StubHost(), width: 200, height: 200)
+            drawn.drawTree(root: decoded ? decoder.prepareForDrawing(shown) : shown)
+        }
+        actions = []
+        expect([pointer(0, 20), pointer(2, 25), pointer(2, 90), pointer(2, 22), pointer(1, 22)] == [true, true, false, true, false],
+               "the pointer's way over a drawn button (decoded: \(decoded))")
+        expect(actions == ["First"], "and its action, once: \(actions)")
+        expect([pointer(0, 20), pointer(3, 20)] == [true, false], "a press the system takes ends (decoded: \(decoded))")
+        expect(actions == ["First"], "without its action")
+    }
+    drawn.shutdown()
 }
 
 /// What an app's style reads and keeps is the control's it makes: the

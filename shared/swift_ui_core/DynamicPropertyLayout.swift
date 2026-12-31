@@ -80,7 +80,7 @@ protocol _HeldAppStyle {
     var _style: Any { get }
 }
 
-private struct _AppStyle<Style>: _HeldAppStyle {
+struct _AppStyle<Style>: _HeldAppStyle {
     var style: Style
     static var _styleType: Any.Type { Style.self }
     var _style: Any { style }

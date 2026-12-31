@@ -452,7 +452,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:" + HITS + "}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
-      ".iso-tap:active{background-color:rgba(120,120,128,0.18) !important}" +
+      ".iso-tap:not(.iso-own-press):active{background-color:rgba(120,120,128,0.18) !important}" +
       ".iso-switch{appearance:none;-webkit-appearance:none;width:44px;height:26px;flex:none;" +
       "border-radius:13px;background:rgba(120,120,128,0.35);position:relative;outline:none;" +
       "cursor:pointer;transition:background 0.15s;border:none;margin:0}" +
@@ -963,8 +963,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
         if (press.role === "cancel") props["data-iso-cancel"] = "";
+        if (press.press) props.className += " iso-own-press";
         if (press.disabled === "1") props["aria-disabled"] = "true";
         else {
+          if (press.press) {
+            const before = props.onPointerDown;
+            props.onPointerDown = (e) => { holdPress(e, press.press); if (before) before(e); };
+          }
           props.tabIndex = 0;
           props.onKeyDown = (e) => {
             if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget || e.defaultPrevented) return;
@@ -995,6 +1000,30 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       else if (props.style.borderRadius == null) props.style.borderRadius = 8;
     }
     return props;
+  }
+
+  // A button whose style shows its press (param "press"): "1" while the
+  // pointer that went down on it is on it, "0" off it, let go or taken by a
+  // scroll. The release may be anywhere on the page.
+  function holdPress(e, id) {
+    if (e.button > 0 || e.isPrimary === false) return;
+    const button = e.currentTarget, pointer = e.pointerId;
+    let held = false;
+    const hold = (now) => { if (now !== held) sendEvent(id, (held = now) ? "1" : "0"); };
+    const move = (m) => {
+      if (m.pointerId !== pointer) return;
+      const r = button.getBoundingClientRect();
+      hold(m.clientX >= r.left && m.clientX <= r.right && m.clientY >= r.top && m.clientY <= r.bottom);
+    };
+    const end = (m) => {
+      if (m.pointerId !== pointer) return;
+      window.removeEventListener("pointermove", move);
+      for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, end);
+      hold(false);
+    };
+    window.addEventListener("pointermove", move);
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, end);
+    hold(true);
   }
 
   // The browser's slider, saying when an edit of it begins and ends: a press

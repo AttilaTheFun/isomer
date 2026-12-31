@@ -299,6 +299,32 @@ for (const [name, node] of [
   check("Escape clears a search field first", await escape(sheet(), { field: { type: "search", value: "word" } }), [false, []]);
 }
 {
+  // A button whose style shows its press: told of it, wherever the pointer
+  // is let go, and never by another pointer.
+  const button = await draw(box({ params: { pressable: "1", press: "held" } }));
+  button.getBoundingClientRect = () => ({ left: 10, top: 20, right: 110, bottom: 60 });
+  const pointer = (on, type, x, y, more = {}) => {
+    events.length = 0;
+    on.dispatchEvent({ type, target: on, currentTarget: on, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0,
+                       preventDefault() {}, stopPropagation() {}, ...more });
+    return events.map(([id, value]) => `${id}=${value}`).join();
+  };
+  const way = (steps) => steps.map((step) => pointer(...step));
+  check("held, off it, back on it, let go", way([
+    [button, "pointerdown", 50, 40], [window, "pointermove", 60, 40], [window, "pointermove", 60, 90], [window, "pointermove", 60, 95],
+    [window, "pointermove", 60, 50], [window, "pointerup", 60, 50], [window, "pointermove", 60, 40],
+  ]), ["held=1", "", "held=0", "", "held=1", "held=0", ""]);
+  check("a scroll takes it", way([[button, "pointerdown", 50, 40], [window, "pointercancel", 50, 45], [window, "pointerup", 50, 45]]),
+        ["held=1", "held=0", ""]);
+  check("another finger doesn't", way([
+    [button, "pointerdown", 50, 40], [button, "pointerdown", 55, 40, { pointerId: 2, isPrimary: false }],
+    [window, "pointerup", 50, 45, { pointerId: 2 }], [window, "pointerup", 50, 45],
+  ]), ["held=1", "", "", "held=0"]);
+  check("nor the mouse's other button", pointer(button, "pointerdown", 50, 40, { button: 2 }), "");
+  const off = await draw(box({ params: { pressable: "1", press: "held", disabled: "1" } }));
+  check("a disabled button isn't held", pointer(off, "pointerdown", 50, 40), "");
+}
+{
   const stops = ["first", "middle", "last"].map(() => Object.assign(new FakeNode("button"), { tabIndex: 0 })), behind = new FakeNode("button");
   const sheet = new FakeNode("div");
   stops.forEach((stop) => sheet.appendChild(stop));
