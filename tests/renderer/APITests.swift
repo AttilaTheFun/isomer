@@ -1265,16 +1265,17 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
     let encoder = FlatTreeEncoder()
     let decoder = FlatTreeDecoder { _, _ in }
     var retained: RenderNode?
-    let cases: [(Image.Scale, String?, Bool)] = [
+    let cases: [(Image.Scale?, String?, Bool)] = [
         (.small, "small", true), (.large, "large", false),
-        (.medium, nil, true), (.medium, nil, false)
+        (.medium, "medium", true), (nil, nil, false)
     ]
     for (scale, encodedScale, tabular) in cases {
         Runtime.shared.installRootView {
             Label {
                 Text("42").font(tabular ? Font.body.monospacedDigit() : .body)
             } icon: {
-                Image(systemName: "antenna.radiowaves.left.and.right").imageScale(scale)
+                let image = Image(systemName: "antenna.radiowaves.left.and.right")
+                if let scale { image.imageScale(scale) } else { image }
             }
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 760)
@@ -1286,9 +1287,9 @@ func checkDecodedLabelStyles(_ mock: MockRenderer) {
             let titles = flatNodes(flat) { $0.kind == .text && $0.v == "42" }
             expect(images.count == 1 && titles.count == 1, "label parts survive \(phase)")
             expect(images.first.map { param($0, "imageScale") == encodedScale } == true,
-                   "label image scale survives \(phase) at \(scale)")
+                   "label image scale survives \(phase) at \(encodedScale ?? "none")")
             expect(titles.first.map { param($0, "tnum") == (tabular ? "1" : nil) } == true,
-                   "label tabular digits survive \(phase) at \(scale)")
+                   "label tabular digits survive \(phase) at \(encodedScale ?? "none")")
         }
         let bytes = FlatTreeEncoder().encode(root: root)
         check(bytes, "encoding")
@@ -2601,6 +2602,25 @@ func checkNamedRuns(_ mock: MockRenderer) {
     expect(named == 2 && runs.contains(":red"), "interpolated runs name their system colours, nested too (\(runs))")
 }
 
+/// Highlighted Swift on a pane with a background of its own: the plain pieces
+/// take the colour given, the others keep their theme's.
+@MainActor
+func checkHighlighterPlainColor(_ mock: MockRenderer) {
+    func runs(_ text: Text) -> [String] {
+        Runtime.shared.installRootView { text }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let node = flatNodes(lastFlatTree(mock)) { $0.kind == .text }.first
+        return (node.flatMap { param($0, "runs") } ?? "").split(separator: ";").map(String.init)
+    }
+    let source = "let speed = 4"
+    let usual = runs(SwiftHighlighter.text(source, dark: true))
+    let own = runs(SwiftHighlighter.text(source, dark: true, plainColor: .red))
+    let plain = usual.indices.filter { usual[$0].hasSuffix(":primary") }
+    expect(!plain.isEmpty && plain.count < usual.count, "the listing has plain and coloured pieces (\(usual))")
+    expect(own.count == usual.count && usual.indices.allSatisfy { plain.contains($0) ? own[$0].hasSuffix(":red") : own[$0] == usual[$0] },
+           "only the plain pieces take the colour given (\(own))")
+}
+
 // MARK: onScrollPhaseChange
 
 nonisolated(unsafe) var phaseChanges: [String] = []
@@ -2805,6 +2825,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
+    checkHighlighterPlainColor(mock)
     checkDisabledSegmentHitTesting()
     checkSwiftButtons()
     checkSwiftSegments()
@@ -4208,6 +4229,18 @@ func checkDrawnSwitchTint(_ previous: MockRenderer) {
     }
     expect(tinted(true) && tinted(true, disabled: true), "a switch that is on has its tint")
     expect(!tinted(false), "one that is off doesn't")
+
+    /// Whether its label is drawn, and whether anything fills the width.
+    func shown(labelsHidden: Bool) -> [Bool]? {
+        Runtime.shared.installRootView {
+            let toggle = Toggle("Lamp", isOn: .constant(true))
+            return VStack { if labelsHidden { toggle.labelsHidden() } else { toggle } }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        return drawing.lastTree.map(HostFrame.init).map { [$0.shows("Lamp"), !flatNodes($0.root) { $0.expandW }.isEmpty] }
+    }
+    expect(shown(labelsHidden: false) == [true, true], "a Toggle is a row with its label")
+    expect(shown(labelsHidden: true) == [false, false], "with .labelsHidden() it is the switch alone")
 }
 
 /// A drawn DatePicker shows and changes the parts it was asked for.
@@ -4219,12 +4252,12 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
     // Each a view of its own: no pop-up of the one before stays open.
     var round = 0
-    func show(_ components: DatePickerComponents, labelsHidden: Bool = false) -> HostFrame? {
+    func show(_ components: DatePickerComponents, labelsHidden: Bool = false, disabled: Bool = false) -> HostFrame? {
         round += 1
         pickedDate = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-01-31T07:59")!
         Runtime.shared.installRootView {
             let picker = DatePicker("When", selection: Binding(get: { pickedDate }, set: { pickedDate = $0 }), displayedComponents: components)
-            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.id(round)
+            return VStack { if labelsHidden { picker.labelsHidden() } else { picker } }.disabled(disabled).id(round)
         }
         Runtime.shared.start(host: StubHost(), width: 390, height: 844)
         settle()
@@ -4235,6 +4268,11 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     expect(time?.shows("07:59") == true && time?.shows("2026-01-31") == false && time?.shows("When") == true, "the time alone")
     expect(both?.shows("2026-01-31") == true && both?.shows("07:59") == true, "both")
     expect(show(.date, labelsHidden: true)?.shows("When") == false, "a hidden label isn't drawn")
+    let off = show(.date, disabled: true)
+    let layers = drawing.layers.count
+    _ = off?.tap("2026-01-31")
+    settle()
+    expect(off?.shows("2026-01-31") == true && drawing.layers.count == layers, "a disabled one shows its date and doesn't open")
 
     // The time's own pop-up: its first + is the hour's; then the date's year.
     func step(_ face: String) -> DatePickerValue {

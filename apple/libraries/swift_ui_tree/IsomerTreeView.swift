@@ -133,6 +133,15 @@ struct NodeView: View, Equatable {
             .modifier(Decorations(node: node, layer: pnode.layer, send: send))
     }
 
+    /// Whether a Toggle and its label are the system's one control: on the
+    /// iPhone and iPad, whose Toggle spreads over the width as the core's
+    /// row does (the Mac's is a checkbox before its label).
+    #if os(iOS)
+    private static let drawsToggles = true
+    #else
+    private static let drawsToggles = false
+    #endif
+
     @ViewBuilder private var content: some View {
         if nodeParam("native") == "stepper" {
             // The core's stepper (a label and two buttons): the system's.
@@ -143,6 +152,11 @@ struct NodeView: View, Equatable {
             // A ProgressView with a label: the system's, the label in its
             // own font and colour (a text's string as the app gave it).
             NativeLabelledProgress(bar: bar, label: label, send: send)
+        } else if Self.drawsToggles, nodeParam("native") == "toggle",
+                  let label = pnode.children.first, let control = pnode.children.last,
+                  control.flat.kind == .hostview, control.flat.view == "toggle" {
+            // A Toggle with its label: the system's.
+            NativeToggle(control: control, label: label, send: send)
         } else if nodeParam("native") == "lazyvgrid" {
             // A LazyVGrid: the system's, its columns in its own width.
             NativeLazyVGrid(pnode: pnode, send: send)
@@ -410,9 +424,11 @@ struct NodeView: View, Equatable {
             // row's separator starts at its text, not at the symbol); a
             // `Text(Image(…))` on its own is text.
             if nodeParam("symbolImage") == "1" {
-                // `.imageScale` in the app: the symbol's size beside its font.
-                let scale: Image.Scale = nodeParam("imageScale") == "small" ? .small : nodeParam("imageScale") == "large" ? .large : .medium
-                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont).imageScale(scale)
+                // `.imageScale` in the app: the symbol's size beside its
+                // font. Without one the container's: a List draws a Label's
+                // symbol large.
+                let image = Image(systemName: symbol).symbolRenderingMode(symbolMode).font(textFont)
+                    .modifier(HostImageScale(name: nodeParam("imageScale")))
                 if let color { return AnyView(image.foregroundColor(color)) }
                 return AnyView(image)
             }
@@ -1074,6 +1090,41 @@ struct NativeProgressStyle: ViewModifier {
     }
 }
 
+/// A symbol's `.imageScale` from the guest (absent: the container's).
+struct HostImageScale: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        switch name {
+        case "small": content.imageScale(.small)
+        case "medium": content.imageScale(.medium)
+        case "large": content.imageScale(.large)
+        default: content
+        }
+    }
+}
+
+/// The core's Toggle with its label, as the system's one control: in a List,
+/// where the switch takes no height from its row, and to VoiceOver.
+struct NativeToggle: View {
+    let control: PatchedNode
+    let label: PatchedNode
+    let send: (String, String) -> Void
+
+    var body: some View {
+        let node = control.flat
+        Toggle(isOn: Binding(
+            get: { node.v == "1" },
+            set: { on in
+                if let edit = node.edit { send(edit, on ? "1" : "0") }
+            })) {
+            NodeView(pnode: label, send: send)
+        }
+        .tint(NativeLabelledProgress.tint(of: node))
+        .disabled(node.params.contains { $0.key == "disabled" && $0.value == "1" })
+    }
+}
+
 /// The core's Stepper as the system's: its title the label, its two
 /// buttons' taps (− then +) the halves, a half off at its bound
 /// ("stepperCan": decrement, increment, 1 or 0).
@@ -1494,6 +1545,7 @@ struct HostViewBody: View {
                     if let edit = node.edit { send(edit, value) }
                 })
                 .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
+                .disabled(param("disabled") == "1")
         case "search":
             EchoedText(value: node.v ?? "", send: { value in if let edit = node.edit { send(edit, value) } }) { text in
                 TextField(param("prompt") ?? "Search", text: text)
@@ -1612,12 +1664,13 @@ struct ListBody: View {
 
     /// The guest's `scrollTo` ("<id>|<tick>|<anchor>[|a]") in the native
     /// list, to the row it names by its key — among the rows as they are
-    /// now (a closure kept from an earlier body holds earlier rows). A
-    /// request for a row of another scroll is not this list's.
+    /// now (a closure kept from an earlier body holds earlier rows); a view
+    /// deep in a row is named by its own `.id`.
     private func listScrollTo(_ request: String?, proxy: ScrollViewProxy) {
         guard let request else { return }
         let parts = request.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard let target = parts.first, !target.isEmpty, let key = scrollKey(target) else { return }
+        guard let target = parts.first, !target.isEmpty else { return }
+        let key = scrollKey(target) ?? target
         hostScrollTo(([key] + parts.dropFirst()).joined(separator: "|"), proxy: proxy)
     }
 
@@ -2546,16 +2599,36 @@ struct NavSplitNativeBody: View {
 
     private var compactRequest: String { (param("compactTick") ?? "") + "|" + requestedCompact }
 
+    /// The visibility is bound only for an app that binds one: bound to
+    /// `.automatic`, an iPad held upright opens with its sidebar hidden,
+    /// where one that binds nothing opens with it shown.
     @ViewBuilder private var split: some View {
+        let bound = param("visibility") != nil
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *) {
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView(preferredCompactColumn: compactBinding) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: compactBinding) {
+                NavigationSplitView(preferredCompactColumn: compactBinding) {
                     sidebar
                 } content: {
                     column(1)
@@ -2567,13 +2640,29 @@ struct NavSplitNativeBody: View {
             // iOS 16: no preferred compact column; a phone's split opens the
             // detail when the sidebar's (native) List selection changes.
             if param("columns") == "2" {
+                if bound {
+                    NavigationSplitView(columnVisibility: $visibility) {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                } else {
+                    NavigationSplitView {
+                        sidebar
+                    } detail: {
+                        detail(1)
+                    }
+                }
+            } else if bound {
                 NavigationSplitView(columnVisibility: $visibility) {
                     sidebar
+                } content: {
+                    column(1)
                 } detail: {
-                    detail(1)
+                    detail(2)
                 }
             } else {
-                NavigationSplitView(columnVisibility: $visibility) {
+                NavigationSplitView {
                     sidebar
                 } content: {
                     column(1)

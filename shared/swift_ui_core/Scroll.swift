@@ -138,7 +138,7 @@ public struct List<Content: View> {
     var onSelect: ((AnyHashable) -> Void)?
     var isSelected: ((AnyHashable) -> Bool)?
     /// The current selection (for a split view column to notice selection
-    /// changes; see Runtime.splitSelectionSnapshot).
+    /// changes; see Runtime.splitSelection).
     var currentSelection: (() -> AnyHashable?)?
     /// Sets the selection to none (a compact split returning to this list).
     var clearSelection: (() -> Void)?
@@ -227,11 +227,10 @@ extension List: _PrimitiveView {
         // A sidebar's selection, for its split view to follow (made again
         // when a view around the list is reused).
         if let currentSelection, Runtime.shared.splitColumnBuilding != nil {
-            let clear = clearSelection
+            let clear = clearSelection ?? {}
             Runtime.shared.registerFrameEffect(chrome: true) {
                 guard Runtime.shared.splitColumnBuilding != nil else { return }
-                Runtime.shared.splitSelectionSnapshot = currentSelection()
-                Runtime.shared.splitSelectionClearer = clear
+                Runtime.shared.splitSelection = .init(current: currentSelection, clear: clear)
             }
         }
         let scroll = RenderNode(kind: .scroll(.vertical))

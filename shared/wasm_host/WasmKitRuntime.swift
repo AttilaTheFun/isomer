@@ -869,9 +869,14 @@ public final class WasmKitRuntime: WasmRuntime {
     /// `callOffMain`): work that comes due waits for it too.
     private var elsewhere = 0
 
+    /// False drops what the guest's tasks queue when it comes due: for a
+    /// test that compares two runtimes' frames byte for byte, where what a
+    /// page draws on its own depends on the time.
+    @_spi(Testing) public var runsGuestTasks = true
+
     private func schedule(_ work: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.runsGuestTasks else { return }
             if self.treeUndrawn || self.elsewhere > 0 {
                 self.heldWork.append(work)
             } else {
@@ -949,7 +954,9 @@ public final class WasmKitRuntime: WasmRuntime {
     /// The swift_ffi host runtime's view of this engine (it stages strings
     /// and blobs through the guest's allocator and memory).
     private final class EngineAdapter: SwiftFFIWasmEngine {
-        unowned let runtime: WasmKitRuntime
+        /// Weak: work the guest's tasks queued may still be on the main queue
+        /// when the runtime goes. It then calls nothing.
+        weak var runtime: WasmKitRuntime?
         init(runtime: WasmKitRuntime) { self.runtime = runtime }
         func instantiate(wasm: [UInt8], swiftFFIImports: [SwiftFFIImport]) throws {}
         func call(_ name: String, _ args: [SwiftFFIScalar]) throws -> SwiftFFIScalar? {
@@ -957,6 +964,7 @@ public final class WasmKitRuntime: WasmRuntime {
             // swift_ffi runtime's own calls would otherwise end the app on
             // any guest trap.
             MainActor.assumeIsolated {
+                guard let runtime else { return nil }
                 do {
                     return try runtime.call(name, args)
                 } catch {
@@ -966,10 +974,10 @@ public final class WasmKitRuntime: WasmRuntime {
             }
         }
         func readBytes(_ ptr: UInt32, _ len: UInt32) -> [UInt8] {
-            MainActor.assumeIsolated { runtime.readBytes(ptr, len) }
+            MainActor.assumeIsolated { runtime?.readBytes(ptr, len) ?? [] }
         }
         func writeBytes(_ ptr: UInt32, _ bytes: [UInt8]) {
-            MainActor.assumeIsolated { runtime.writeBytes(ptr, bytes) }
+            MainActor.assumeIsolated { runtime?.writeBytes(ptr, bytes) }
         }
     }
 }
