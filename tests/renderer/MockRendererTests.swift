@@ -5192,6 +5192,7 @@ struct Main {
         checkEditActions(mock)
         checkEditActionsSelection(mock)
         checkIdentifiedSelection(mock)
+        checkPickerLabels(mock)
         checkListSectionFooter(mock)
         checkAlignmentGuideInOverlay(mock)
         checkFloatingProbeBuilds(mock)

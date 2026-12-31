@@ -794,7 +794,6 @@ struct _ListBuildWindow {
     }
 }
 
-/// A List row's cell as built last frame, and what it was built from.
 /// What a list cell's tap does: looked up when tapped, so a cell kept from an
 /// earlier frame does what its row does now.
 final class _RowTap {
@@ -802,6 +801,7 @@ final class _RowTap {
     init(_ action: @escaping () -> Void) { self.action = action }
 }
 
+/// A List row's cell as built last frame, and what it was built from.
 struct _ListCell {
     let content: RenderNode?
     let placeholder: Bool

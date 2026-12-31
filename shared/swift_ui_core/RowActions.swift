@@ -207,7 +207,7 @@ protocol _AnyToggle {
 
 /// A picker inside a menu: its choices, the chosen one with a checkmark.
 @MainActor protocol _AnyPicker {
-    var _pickerTitle: String { get }
+    var _pickerLabel: any View { get }
     func _pickerChoices(_ ctx: inout BuildContext) -> [(title: String, symbol: String?, chosen: Bool, choose: () -> Void)]
 }
 
@@ -264,7 +264,7 @@ func collectRowActions(_ view: any View, ctx: inout BuildContext, into menu: ino
             // Its choices stand in the menu, without its title, or (style
             // `.menu`) in one of their own.
             if Runtime.shared.pickerStyleStack.last == "menu" {
-                menu.addSubmenu(MenuWords(title: picker._pickerTitle), addChoices)
+                menu.addSubmenu(menuWords(picker._pickerLabel, ctx: &ctx), addChoices)
             } else {
                 menu.addGroup(addChoices)
             }

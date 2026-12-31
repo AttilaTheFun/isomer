@@ -145,25 +145,43 @@ extension HostViewPrimitive: View {
 
 // MARK: - Picker
 
-public struct Picker<SelectionValue: Hashable, Content: View> {
-    let titleKey: String
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View> {
+    let label: Label
     let selection: Binding<SelectionValue>
     let content: Content
 
-    @_disfavoredOverload
-    public init<S: StringProtocol>(
-        _ titleKey: S,
-        selection: Binding<SelectionValue>,
-        @ViewBuilder content: () -> Content
-    ) {
-        let titleKey = String(titleKey)
-        self.titleKey = titleKey
+    public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
+        self.label = label()
         self.selection = selection
         self.content = content()
     }
 
+    /// SwiftUI's first one, which it no longer recommends.
+    public init(selection: Binding<SelectionValue>, label: Label, @ViewBuilder content: () -> Content) {
+        self.init(selection: selection, content: content) { label }
+    }
+
     public typealias Body = Never
     public var body: Never { fatalError("primitive view") }
+}
+
+/// `Label<Text, Image>`, where a type's own `Label` hides the view's name.
+public typealias _SymbolLabel = Label<Text, Image>
+
+extension Picker where Label == Text {
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+        self.init(selection: selection, content: content) { Text(title) }
+    }
+}
+
+extension Picker where Label == _SymbolLabel {
+    @_disfavoredOverload
+    public init<S: StringProtocol>(
+        _ title: S, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content
+    ) {
+        self.init(selection: selection, content: content) { _SymbolLabel(title, systemImage: systemImage) }
+    }
 }
 
 extension Picker: _PrimitiveView {
@@ -179,6 +197,9 @@ extension Picker: _PrimitiveView {
         var tags: [PickerOption<SelectionValue>] = []
         collectPickerOptions(content, ctx: &ctx, into: &tags)
 
+        // The hosts' own pickers have words for a label.
+        let title = (label as? Text)?.content ?? optionWords(label, ctx: &ctx).title
+
         let selectedKey = "\(selection.wrappedValue)"
         let selectedIndex = tags.firstIndex { $0.key == selectedKey } ?? 0
 
@@ -189,7 +210,7 @@ extension Picker: _PrimitiveView {
         var spec = HostViewSpec(
             id: ctx.path,
             kind: "picker",
-            params: ["title": titleKey, "style": Runtime.shared.pickerStyleStack.last ?? "",
+            params: ["title": title, "style": Runtime.shared.pickerStyleStack.last ?? "",
                      "labelsHidden": ctx.env.labelsHidden ? "1" : "", "formRow": ctx.env.formRow ? "1" : ""],
             value: String(selectedIndex),
             options: tags.map { $0.label },
@@ -210,7 +231,7 @@ extension Picker: _PrimitiveView {
 }
 
 extension Picker: _AnyPicker {
-    var _pickerTitle: String { titleKey }
+    var _pickerLabel: any View { label }
 
     func _pickerChoices(_ ctx: inout BuildContext) -> [(title: String, symbol: String?, chosen: Bool, choose: () -> Void)] {
         var options: [PickerOption<SelectionValue>] = []

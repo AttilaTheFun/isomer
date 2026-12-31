@@ -3015,6 +3015,22 @@ private fun stackDepth(pane: UNode?): Int {
     return 0
 }
 
+/** Each column's root as movable content: a window that gets narrow or wide
+ *  moves the ones it still shows from one layout to the other, the same
+ *  composition (a web page in the detail isn't loaded again). A root that
+ *  isn't greedy stands in the column's middle, as SwiftUI places it. */
+private class SplitRoots {
+    private val roots = HashMap<Int, @Composable (UNode, Boolean, Boolean) -> Unit>()
+
+    fun root(column: Int) = roots.getOrPut(column) {
+        movableContentOf { node: UNode, bw: Boolean, bh: Boolean ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                IsoNode(node, if (node.attrs.expandH || node.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
+            }
+        }
+    }
+}
+
 /** Semantic split view: sidebar | content | detail columns with hairline
  *  dividers on a wide canvas (240/340dp columns like the shared examples
  *  were designed against); a COMPACT canvas collapses to a single-pane
@@ -3023,6 +3039,7 @@ private fun stackDepth(pane: UNode?): Int {
 @Composable
 private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val events = LocalIsoEvents.current
+    val roots = remember { SplitRoots() }
     BoxWithConstraints(m.fillMaxSize()) {
         if (maxWidth < 700.dp) {
             // The compact split: one column at a time. The guest decides
@@ -3084,16 +3101,11 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                             .fillMaxWidth()
                             .background(ground)
                     ) {
-                        // The pane's own bar shows the way back; a content-sized
-                        // root sits in the middle, as SwiftUI places it.
+                        // The pane's own bar shows the way back.
                         CompositionLocalProvider(
                             LocalSplitBack provides (if (index > 0) ({ go(index - 1) }) else null),
                             LocalGround provides ground,
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                IsoNode(child, if (child.attrs.expandH || child.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
-                            }
-                        }
+                        ) { roots.root(index)(child, bw, bh) }
                     }
                 }
             }
@@ -3173,31 +3185,22 @@ private fun IsoNavSplit(node: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
                     Modifier.width(sidebarWidth).fillMaxHeight()
                         .background(groupedGround())) {
                     node.children.getOrNull(0)?.let {
-                        CompositionLocalProvider(LocalGround provides groupedGround()) {
-                            IsoNode(it, Modifier.fillMaxSize(), bw, bh)
-                        }
+                        CompositionLocalProvider(LocalGround provides groupedGround()) { roots.root(0)(it, bw, bh) }
                     }
                 }
                 divider()
-                // A content-sized column root sits in the middle (SwiftUI centres
-                // a detail view that is not greedy); greedy roots fill.
-                val columnRoot: @Composable (UNode) -> Unit = { c ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        IsoNode(c, if (c.attrs.expandH || c.attrs.kind == "hostView") Modifier.fillMaxSize() else Modifier, bw, bh)
-                    }
-                }
                 if (node.children.size == 2) {
                     // Two-column split (sidebar + detail): the detail takes the rest.
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        node.children.getOrNull(1)?.let { columnRoot(it) }
+                        node.children.getOrNull(1)?.let { roots.root(1)(it, bw, bh) }
                     }
                 } else {
                     Box(Modifier.width(contentWidth).fillMaxHeight()) {
-                        node.children.getOrNull(1)?.let { columnRoot(it) }
+                        node.children.getOrNull(1)?.let { roots.root(1)(it, bw, bh) }
                     }
                     divider()
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        node.children.getOrNull(2)?.let { columnRoot(it) }
+                        node.children.getOrNull(2)?.let { roots.root(2)(it, bw, bh) }
                     }
                 }
             }
