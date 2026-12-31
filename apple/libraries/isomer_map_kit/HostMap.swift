@@ -52,9 +52,9 @@ package struct HostMap: View {
                 sent.append(moved.hostValue)
                 send("camera:" + moved.hostValue)
             }),
-            annotations: MapOverlaySpec.parseAnnotations(annotations).map(MapAnnotation.init(engineAnnotation:)),
-            polygons: MapOverlaySpec.parsePolygons(polygons).map(MapPolygon.init(enginePolygon:)),
-            polylines: MapOverlaySpec.parsePolylines(polylines).map(MapPolyline.init(enginePolyline:)),
+            annotations: HostMapOverlays.annotations(annotations).map(MapAnnotation.init(engineAnnotation:)),
+            polygons: HostMapOverlays.polygons(polygons).map(MapPolygon.init(enginePolygon:)),
+            polylines: HostMapOverlays.polylines(polylines).map(MapPolyline.init(enginePolyline:)),
             onAnnotationTap: { send("tap:" + $0.id) }
         )
         .onChange(of: value) { _, now in
