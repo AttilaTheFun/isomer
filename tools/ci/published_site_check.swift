@@ -1,7 +1,9 @@
 // A deployed web site is the one its release carries: every file of the site
 // asked for at its public address and compared, byte for byte. Pages' cache
 // may still answer with the files before for some minutes, so those that
-// differ are asked for again until they don't, or the time is up.
+// differ are asked for again until they don't, or the time is up. When not
+// one file can be fetched, twice in a row, it is this computer that can't
+// reach the site (a proxy that refuses it), and waiting wouldn't help.
 //
 //   swift tools/ci/published_site_check.swift <the site's folder> <its address> [minutes to wait, 12]
 
@@ -15,6 +17,7 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
 guard arguments.count == 3 || arguments.count == 4,
       let address = URL(string: arguments[2].hasSuffix("/") ? arguments[2] : arguments[2] + "/"),
@@ -34,30 +37,36 @@ configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
 configuration.timeoutIntervalForRequest = 60
 let session = URLSession(configuration: configuration)
 
+struct Difference {
+    var path: String, why: String
+    /// The site gave an answer, if not the right one.
+    var answered = true
+}
+
 /// What is wrong with a file as it is served; nil when it is the release's.
-func difference(_ path: String) async -> String? {
+func difference(_ path: String) async -> Difference? {
     do {
         let want = try Data(contentsOf: root.appendingPathComponent(path))
         let (got, answer) = try await session.data(from: address.appendingPathComponent(path))
         let status = (answer as? HTTPURLResponse)?.statusCode ?? 0
-        if status != 200 { return "\(path): status \(status)" }
-        return got == want ? nil : "\(path): \(got.count) bytes there, not the release's \(want.count)"
+        if status != 200 { return Difference(path: path, why: "\(path): status \(status)") }
+        return got == want ? nil : Difference(path: path, why: "\(path): \(got.count) bytes there, not the release's \(want.count)")
     } catch {
-        return "\(path): \(error.localizedDescription)"
+        return Difference(path: path, why: "\(path): \(error.localizedDescription)", answered: false)
     }
 }
 
 /// The files that differ, eight asked for at a time.
-func differing(_ paths: [String]) async -> [(path: String, why: String)] {
-    await withTaskGroup(of: (String, String?).self) { group in
+func differing(_ paths: [String]) async -> [Difference] {
+    await withTaskGroup(of: Difference?.self) { group in
         var waiting = paths[...]
         func next() {
-            if let path = waiting.popFirst() { group.addTask { (path, await difference(path)) } }
+            if let path = waiting.popFirst() { group.addTask { await difference(path) } }
         }
         for _ in 0..<8 { next() }
-        var wrong: [(path: String, why: String)] = []
-        while let (path, why) = await group.next() {
-            if let why { wrong.append((path, why)) }
+        var wrong: [Difference] = []
+        while let found = await group.next() {
+            if let found { wrong.append(found) }
             next()
         }
         return wrong.sorted { $0.path < $1.path }
@@ -69,7 +78,11 @@ var wrong = await differing(files)
 while !wrong.isEmpty, Date() < deadline {
     print("published_site_check: \(wrong.count) of \(files.count) files aren't the release's yet (\(wrong[0].why))")
     try await Task.sleep(nanoseconds: 30_000_000_000)
+    let unreached = wrong.count == files.count && !wrong.contains(where: \.answered)
     wrong = await differing(wrong.map(\.path))
+    if unreached, wrong.count == files.count, !wrong.contains(where: \.answered) {
+        fail("\(address) can't be reached from here, so nothing was compared: \(wrong[0].why)")
+    }
 }
 guard wrong.isEmpty else {
     fail("\(wrong.count) of \(files.count) files at \(address) aren't the release's:\n" + wrong.prefix(20).map { "  \($0.why)" }.joined(separator: "\n"))
