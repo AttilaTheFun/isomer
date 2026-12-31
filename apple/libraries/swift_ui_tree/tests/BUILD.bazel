@@ -68,6 +68,23 @@ swift_test(
     ],
 )
 
+# A button in the guest's own style is pressed as the system's are.
+swift_test(
+    name = "button_host_tests",
+    package_name = "isomer",
+    srcs = ["ButtonHostTests.swift"],
+    linkopts = [
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Wl,-rpath,/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks",
+    ],
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        "//apple/libraries/swift_ui_tree",
+        "//shared/wire/swift:beside_own_swift_ui",
+    ],
+)
+
 # The applier (FlatPatchTree): ops changed in place, layer-only changes
 # reaching the node's layer alone, kept nodes keeping their objects.
 swift_test(

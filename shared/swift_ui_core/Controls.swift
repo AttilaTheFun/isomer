@@ -128,15 +128,24 @@ extension Button: _PrimitiveView {
         if let custom = style.custom {
             // An app's style makes the button from its label.
             let enabled = ctx.env.isEnabled
-            let made = custom(AnyView(label), role, enabled ? action : {})
+            let press = _ButtonPress(enabled: enabled)
+            let make = { custom(AnyView(label), role, enabled ? action : {}, press) }
             // With the style taken off the stack, so a Button inside it is
             // drawn by the style around, as a Toggle in a ToggleStyle is.
             let enclosing = Runtime.shared.buttonStyleStack
             Runtime.shared.buttonStyleStack.removeLast()
             defer { Runtime.shared.buttonStyleStack = enclosing }
-            let child = buildNode(view: made, ctx: &sub)
+            var child = buildNode(view: make(), ctx: &sub)
+            if press.isRead, press.change == nil, let type = style.customType {
+                // The first button of a style that shows its press: found out
+                // by a view the style made, too late to give it a state.
+                _ButtonPress.stylesReading.insert(type)
+                child = buildNode(view: make(), ctx: &sub)
+            }
             let node = RenderNode.box(child: child)
             if !style.customTriggers {
+                // (Also while a disabled button's style doesn't look: its release counts.)
+                if press.change != nil { node.pressChanged = { press.change?($0) } }
                 node.tapAction = enabled ? action : {}
                 node.buttonDisabled = !enabled
                 node.hostHints.append(("pressable", "1")) // a button, though its style shows the press
@@ -237,8 +246,8 @@ extension Color {
 /// label. An app's own style makes the button from its label.
 struct ButtonStyleOption: Equatable {
     let name: String
-    /// An app's style: the button made from (label, role, action).
-    var custom: (@MainActor (AnyView, ButtonRole?, @escaping () -> Void) -> AnyView)? = nil
+    /// An app's style: the button made from (label, role, action, press).
+    var custom: (@MainActor (AnyView, ButtonRole?, @escaping () -> Void, _ButtonPress) -> AnyView)? = nil
     /// A `PrimitiveButtonStyle` of the app's: it decides when the action
     /// runs (the button itself takes no tap).
     var customTriggers = false
@@ -291,10 +300,50 @@ public struct ButtonStyleConfiguration {
     }
 
     public let label: ButtonStyleConfiguration.Label
-    /// Pressed state is the host's (its own press feedback); a style sees
-    /// the button at rest.
-    public let isPressed: Bool
+    /// Whether the button is held down. A style that reads it shows the press
+    /// itself: the host reports it (param "press") and draws none of its own.
+    public var isPressed: Bool {
+        press.isRead = true
+        return pressed && press.enabled
+    }
+    let pressed: Bool
+    let press: _ButtonPress
     public let role: ButtonRole?
+}
+
+/// A button's press, between the host that reports it and the style that
+/// shows it.
+final class _ButtonPress {
+    /// The style, or a view it made, reads `isPressed`.
+    var isRead = false
+    let enabled: Bool
+    /// The press began or ended: set by the view that keeps it.
+    var change: ((Bool) -> Void)?
+
+    /// The app's styles met that read `isPressed`: their buttons keep a state
+    /// for it, the other styles' none.
+    @MainActor static var stylesReading: Set<ObjectIdentifier> = []
+
+    init(enabled: Bool) { self.enabled = enabled }
+}
+
+/// A button in an app's style that reads `isPressed`: a view of its own, so
+/// that a press builds this button again and nothing around it.
+struct _PressedButtonBody<Style: ButtonStyle>: View {
+    var held: _AppStyle<Style>
+    let label: AnyView
+    let role: ButtonRole?
+    let press: _ButtonPress
+    // (Not `@State`: the macro writes `SwiftUI.State`, and as a Swift package
+    // this module has another name.)
+    private let isPressed = State(initialValue: false)
+
+    var body: some View {
+        let pressed = isPressed.projectedValue
+        let _ = (press.change = { pressed.wrappedValue = $0 })
+        held.style.makeBody(configuration: ButtonStyleConfiguration(
+            label: .init(content: label), pressed: isPressed.wrappedValue, press: press, role: role))
+    }
 }
 
 public struct PrimitiveButtonStyleConfiguration {
@@ -413,7 +462,7 @@ extension View {
     nonisolated public func buttonStyle<S: PrimitiveButtonStyle>(_ style: S) -> some View {
         let option = (style as? _BuiltInButtonStyle)?._option ?? ButtonStyleOption(
             name: "plain",
-            custom: { label, role, action in
+            custom: { label, role, action, _ in
                 _styled(by: style) {
                     $0.makeBody(configuration: PrimitiveButtonStyleConfiguration(
                         label: .init(content: label), role: role, action: action))
@@ -429,11 +478,16 @@ extension View {
     nonisolated public func buttonStyle<S: ButtonStyle>(_ style: S) -> some View {
         let option = ButtonStyleOption(
             name: "plain",
-            custom: { label, role, _ in
-                _styled(by: style) {
-                    $0.makeBody(configuration: ButtonStyleConfiguration(
-                        label: .init(content: label), isPressed: false, role: role))
+            custom: { label, role, _, press in
+                if !_ButtonPress.stylesReading.contains(ObjectIdentifier(S.self)) {
+                    let made = _styled(by: style) {
+                        $0.makeBody(configuration: ButtonStyleConfiguration(
+                            label: .init(content: label), pressed: false, press: press, role: role))
+                    }
+                    if !press.isRead { return made }
+                    _ButtonPress.stylesReading.insert(ObjectIdentifier(S.self))
                 }
+                return AnyView(_PressedButtonBody(held: _AppStyle(style: style), label: label, role: role, press: press))
             },
             customTriggers: false,
             customType: ObjectIdentifier(S.self),

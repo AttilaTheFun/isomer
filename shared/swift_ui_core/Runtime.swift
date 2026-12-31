@@ -139,6 +139,8 @@ struct TapRegion {
     let id: String
     /// `action` told where the window was tapped (`RenderNode.tapAt`).
     var actionAt: ((CGPoint) -> Void)?
+    /// Held down or let go (`RenderNode.pressChanged`).
+    var pressed: ((Bool) -> Void)?
 }
 
 struct TextFieldRegion {
@@ -1103,7 +1105,15 @@ package final class Runtime {
     /// The map node owning the current drag (engaged past the tap slop,
     /// exactly like drag-scrolling, so taps on overlaid controls still fire).
     var mapDragID: String?
-    var pressedTap: TapRegion?
+    var pressedTap: TapRegion? {
+        didSet {
+            guard pressHeld, oldValue?.id != pressedTap?.id else { return }
+            pressHeld = false
+            oldValue?.pressed?(false)
+        }
+    }
+    /// Whether `pressedTap`'s style was told that it is held down.
+    private var pressHeld = false
     /// Region whose host press-feedback is currently shown (so it can be released).
     var activePressFeedback: TapRegion?
     var activeSlider: SliderRegion?
@@ -2681,9 +2691,11 @@ package final class Runtime {
             if let tap = pressedTap, tap.feedback != .none, activeDrag == nil {
                 showPressFeedback(tap, at: point)
             }
+            if activeDrag == nil { holdPress(at: point) }
 
         case 2:
             guard pointerIsDown, pagingDocument == nil else { return }
+            holdPress(at: point)
             if fieldDrag != nil { return dragField(to: point) }
             if let drag = documentDrag, let host,
                let offset = drag.field.document?.index(at: point, host: host),
@@ -2975,6 +2987,15 @@ package final class Runtime {
             style: tap.feedback, start: animationTime, released: false)
         setNeedsRender()
         activePressFeedback = tap
+    }
+
+    /// Tells a button's style whether the pointer that went down on it is on
+    /// it: off it the button is let go, and back on it held again.
+    private func holdPress(at point: CGPoint) {
+        guard let tap = pressedTap, let pressed = tap.pressed, pressHeld != tap.rect.contains(point) else { return }
+        pressHeld.toggle()
+        pressed(pressHeld)
+        setNeedsRender()
     }
 
     /// Release any in-flight press feedback (lift, cancel, or drag take-over).
@@ -3364,7 +3385,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             pass.tapRegions.append(TapRegion(
                 rect: rect, action: node.tapAction ?? {},
                 feedback: node.tapAction == nil ? .none : node.pressFeedback, id: id,
-                actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } }))
+                actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } },
+                pressed: node.buttonDisabled ? nil : node.pressChanged))
         }
         if let gesture = node.dragGesture {
             let hit = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame

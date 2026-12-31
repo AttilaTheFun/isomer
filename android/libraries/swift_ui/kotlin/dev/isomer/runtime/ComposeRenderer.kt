@@ -735,7 +735,11 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             m.placedTap(id, events, inWindow = n.params.str("tapAt") == "global")
         } else if (n.params.str("contentShape").isNotEmpty()) {
             // `.contentShape`: the press shows, and lands, only inside it.
-            m.shapedPress(id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain")
+            m.shapedPress(
+                id, events, n.params.str("contentShape"), plain = n.params.str("button") == "plain", press = n.params.str("press"))
+        } else if (n.params.str("press").isNotEmpty()) {
+            // An app's style that shows its press itself: told, no ripple.
+            m.reportedPress(id, n.params.str("press"), events)
         } else if (n.params.str("button") == "plain") {
             // `.buttonStyle(.plain)`: no ripple, the label dimmed while
             // pressed, as Apple's plain button highlights.
@@ -5114,6 +5118,28 @@ private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = compo
         .clickable(interactionSource = source, indication = null) { events.send(id, "") }
 }
 
+/** A button whose style shows its press itself: told of it ("1" down, "0" let
+ *  go or taken by a scroll), with no ripple. */
+private fun Modifier.reportedPress(id: String, press: String, events: IsoEvents): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    ReportPress(source, press, events)
+    this.clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+@Composable
+private fun ReportPress(source: androidx.compose.foundation.interaction.InteractionSource, press: String, events: IsoEvents) {
+    val id by rememberUpdatedState(press)
+    LaunchedEffect(source) {
+        source.interactions.collect {
+            when (it) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> events.send(id, "1")
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> events.send(id, "0")
+            }
+        }
+    }
+}
+
 /** How far a pressed plain button's label fades. */
 private const val PLAIN_PRESSED_ALPHA = 0.35f
 
@@ -5121,10 +5147,12 @@ private const val PLAIN_PRESSED_ALPHA = 0.35f
  *  N19): a press outside it isn't taken, and a pressed button shows
  *  Material's pressed state layer (the content colour at 10%) in the shape
  *  rather than a ripple across the view's rectangle; a plain one dims its
- *  label, as `plainPress`. The label isn't clipped: SwiftUI's content shape
+ *  label, as `plainPress`, and a style that shows its press is told of it
+ *  (`press`, its handler). The label isn't clipped: SwiftUI's content shape
  *  changes where a tap lands, not what is drawn. */
-private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean): Modifier = composed {
+private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, plain: Boolean, press: String): Modifier = composed {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    if (press.isNotEmpty()) ReportPress(source, press, events)
     val pressed by source.collectIsPressedAsState()
     val layer by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "contentShapePress")
     val tint = LocalContentColor.current
@@ -5138,7 +5166,9 @@ private fun Modifier.shapedPress(id: String, events: IsoEvents, shape: String, p
             }
         }
         .then(
-            if (plain) {
+            if (press.isNotEmpty()) {
+                Modifier
+            } else if (plain) {
                 Modifier.graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
             } else {
                 Modifier.drawWithContent {

@@ -3444,6 +3444,18 @@ struct TapDecorations: ViewModifier, NodeDecorating {
                             IsomerTreeBenchHook.onTapReceived?()
                             send(tap, "\(value.location.x),\(value.location.y)")
                         }))
+            } else if paramValue("pressable") == "1", count == 1 {
+                // A button in an app's style: a real one, which a long press
+                // presses too, and which is let go off it.
+                let press = paramValue("press"), shown = view
+                view = AnyView(Button {
+                    IsomerTreeBenchHook.onTapReceived?()
+                    send(tap, "")
+                } label: {
+                    shown
+                }.buttonStyle(ReportedPressStyle { down in
+                    if let press { send(press, down ? "1" : "0") }
+                }))
             } else {
                 view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: count) {
                     IsomerTreeBenchHook.onTapReceived?()
@@ -3466,6 +3478,17 @@ struct TapDecorations: ViewModifier, NodeDecorating {
             })
         }
         return view
+    }
+}
+
+/// The style of a button whose look the guest makes, press included: nothing
+/// of its own, and the guest told of the press.
+private struct ReportedPressStyle: ButtonStyle {
+    let report: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle())
+            .onChange(of: configuration.isPressed) { down in report(down) }
     }
 }
 

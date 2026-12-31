@@ -1929,6 +1929,11 @@ package final class FlatTreeEncoder {
             register(id, { value in hover(value == "1") })
             out.params = (out.params ?? []) + [("hover", id)]
         }
+        if let press = node.pressChanged {
+            let id = "\(handle()).press"
+            register(id, { value in press(value == "1") })
+            out.params = (out.params ?? []) + [("press", id)]
+        }
         if !node.hostHints.isEmpty { out.params = (out.params ?? []) + node.hostHints }
         // `.textSelection`: "1" the text inside is selectable, "0" it isn't.
         if let selectable = node.textSelection {
