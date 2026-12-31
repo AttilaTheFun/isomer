@@ -122,6 +122,9 @@ func adoptFixedSize(_ box: RenderNode, from inner: RenderNode) {
     }
 }
 
+/// The name `.hidden()` descends by, which a menu knows a hidden button by.
+let _hiddenViewName = "hidden"
+
 /// The building block behind most modifiers: builds `child`, then hands the
 /// node to `configure`. SPI for `SwiftUIExtensions` (and other modules that
 /// extend the framework): `import SwiftUI`.
@@ -851,7 +854,7 @@ extension View {
     /// left out of accessibility (SwiftUI's `hidden()`): measuring views
     /// rely on that.
     nonisolated public func hidden() -> some View {
-        opacity(0).accessibilityHidden(true)
+        _ModifiedView(child: opacity(0).accessibilityHidden(true), descend: _hiddenViewName, pure: true) { inner, _ in inner }
     }
 
     /// Sets the color scheme for this view and its descendants.
