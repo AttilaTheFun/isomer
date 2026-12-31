@@ -600,6 +600,8 @@ if has web; then
     # (and a page served without, which refuses the reactor), docs/web_threads.md.
     # And C++ calling Swift through its generated header, built with the plain
     # and the threads SDK and run in headless Chrome, docs/cxx_interop.md.
+    # And every page of the web site of a release, in a wide window and a
+    # phone (its files, links and width, its errors, Metal drawn).
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
     results+=($?)
@@ -613,7 +615,7 @@ if has web; then
         //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
         $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
-        //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test
+        //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test //isomer/tests/site:all
     results+=($?)
 fi
 if has linux; then
