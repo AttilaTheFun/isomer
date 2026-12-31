@@ -36,6 +36,9 @@ import IsomerSwiftUI
 #if canImport(IsomerNetworkHost)
 import IsomerNetworkHost
 #endif
+#if os(WASI) && canImport(IsomerNetworkHost)
+internal import IsomerFFI
+#endif
 #if !os(WASI)
 // Natively: a feature compiled into a host app against Isomer's frameworks
 // (apple/compiled), whose imports are the callbacks the host hands over.
@@ -227,8 +230,20 @@ func _hot_application_main(
     _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
 ) -> Int32
 
+/// The guest's tasks (`Task`, `.task`, `Task.sleep`) to the host's queue,
+/// before the app makes any. A host does so too as it registers a service,
+/// but one that grants none registers none, and its guest's tasks never ran.
+/// (The plain slim bridge has no swift_ffi: its guests' tasks run only where
+/// the reactor links it and a service is registered.)
+private func runTasksOnHost() {
+    #if os(WASI) && canImport(IsomerNetworkHost)
+    swiftFFIInstallExecutor()
+    #endif
+}
+
 @_cdecl("iso_hot_start")
 public func iso_hot_start(_ width: Double, _ height: Double) {
+    runTasksOnHost()
     // A host entry point: the host calls it on the thread the main
     // executor drains, which is where views live.
     MainActor.assumeIsolated {
@@ -424,7 +439,8 @@ private func _inFeature<T>(_ handle: Int32, _ otherwise: T, _ body: (Runtime) ->
 /// sent under the handle it answers with (0: no entry).
 @_cdecl("iso_hot_feature_start")
 public func iso_hot_feature_start(_ entry: Int32, _ width: Double, _ height: Double) -> Int32 {
-    MainActor.assumeIsolated {
+    runTasksOnHost()
+    return MainActor.assumeIsolated {
         guard entry > 0, let address = UnsafeRawPointer(bitPattern: Int(entry)) else { return 0 }
         #if canImport(IsomerNetworkHost)
         // Foundation's networking over what the host injected, as
