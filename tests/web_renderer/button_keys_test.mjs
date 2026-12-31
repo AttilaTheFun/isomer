@@ -321,6 +321,16 @@ for (const [name, node] of [
     [window, "pointerup", 50, 45, { pointerId: 2 }], [window, "pointerup", 50, 45],
   ]), ["held=1", "", "", "held=0"]);
   check("nor the mouse's other button", pointer(button, "pointerdown", 50, 40, { button: 2 }), "");
+  // And with a key, which runs the action as it goes down.
+  const keyed = (steps) => {
+    events.length = 0;
+    for (const [on, type, name, more] of steps) send(on, type, { key: name, ...more });
+    return events.map(([id, value]) => id + value).join(" ");
+  };
+  check("a key holds it until it comes up", keyed([
+    [button, "keydown", " "], [button, "keydown", " ", { repeat: true }], [window, "keyup", "a"], [window, "keyup", " "], [window, "keyup", " "],
+  ]), "held1 press held0");
+  check("or the focus leaves", keyed([[button, "keydown", "Enter"], [button, "blur"], [window, "keyup", "Enter"]]), "held1 press held0");
   const off = await draw(box({ params: { pressable: "1", press: "held", disabled: "1" } }));
   check("a disabled button isn't held", pointer(off, "pointerdown", 50, 40), "");
 }

@@ -975,7 +975,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             if ((e.key !== "Enter" && e.key !== " ") || e.target !== e.currentTarget || e.defaultPrevented) return;
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             e.preventDefault();
-            if (!e.repeat) e.currentTarget.click();
+            if (e.repeat) return;
+            if (press.press) holdKey(e, press.press);
+            e.currentTarget.click();
           };
           props.onMouseDown = (e) => {
             const inner = e.target.closest?.(CONTROLS);
@@ -1024,6 +1026,21 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     window.addEventListener("pointermove", move);
     for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, end);
     hold(true);
+  }
+
+  // The same with a key: held until it comes up, wherever the focus is by
+  // then, or the focus leaves the button.
+  function holdKey(e, id) {
+    const button = e.currentTarget, key = e.key;
+    const end = (k) => {
+      if (k.type === "keyup" && k.key !== key) return;
+      window.removeEventListener("keyup", end);
+      button.removeEventListener("blur", end);
+      sendEvent(id, "0");
+    };
+    window.addEventListener("keyup", end);
+    button.addEventListener("blur", end);
+    sendEvent(id, "1");
   }
 
   // The browser's slider, saying when an edit of it begins and ends: a press
