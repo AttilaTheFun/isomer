@@ -7,8 +7,7 @@
 #
 # This list only gets shorter. The proof says which line can go; a new one
 # needs its reason here and in the pull request. What changes from run to run
-# is masks.txt's instead, and isn't compared: also the Map story's map, which
-# Isomer's iPhone host doesn't draw yet.
+# is masks.txt's instead, and isn't compared.
 
 images.symbols 4400 some symbols sit a third of a point low
 navigation.links 600 the word "Earth" sits a third of a point off
