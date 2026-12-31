@@ -1063,12 +1063,9 @@ struct NativeControlGroup: View {
     let pnode: PatchedNode
     let send: (String, String) -> Void
 
-    private static func taps(in node: PatchedNode, _ out: inout [String?]) {
-        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) {
-            out.append(tap(in: node))
-        } else {
-            for child in node.children { taps(in: child, &out) }
-        }
+    private static func taps(in node: PatchedNode) -> [String?] {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) { return [tap(in: node)] }
+        return node.children.flatMap { taps(in: $0) }
     }
 
     private static func tap(in node: PatchedNode) -> String? {
@@ -1080,11 +1077,10 @@ struct NativeControlGroup: View {
     var body: some View {
         let items = RowAction.parse(param("cgItems"))
         let on = (param("cgOn") ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-        var taps: [String?] = []
-        let _ = Self.taps(in: pnode, &taps)
+        let taps = Self.taps(in: pnode)
         ControlGroup {
             ForEach(items.indices, id: \.self) { at in
-                let press = { if at < taps.count, let tap = taps[at] { send(tap, "") } }
+                let press: () -> Void = { if at < taps.count, let tap = taps[at] { send(tap, "") } }
                 if at < on.count, !on[at].isEmpty {
                     items[at].tinted(Toggle(isOn: Binding(get: { on[at] == "1" }, set: { _ in press() })) { items[at].label })
                 } else {
