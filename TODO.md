@@ -619,9 +619,8 @@ as now):
 
 ## SwiftUI's next gaps (after 0.42's)
 
-- Compose's DatePicker shows no label: `DatePicker("Day", …)` draws only
-  the date's button, where Apple's puts the label on the left and the
-  control on the right (the Storybook's DatePicker story).
+- `.datePickerStyle`: every host shows its compact picker; SwiftUI's
+  `.graphical` (the month in place) and `.wheel` are missing.
 - CGFloat and Double don't convert implicitly (SE-0307) on wasm and Android:
   //core_graphics/tests:conversion_check_wasm and _android fail with
   "standard library type 'Double' is missing or broken" under Swift 6.4.2,

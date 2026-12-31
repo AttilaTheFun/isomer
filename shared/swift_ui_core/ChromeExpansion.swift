@@ -177,12 +177,20 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         let selected = Int(value) ?? 0
         let label = spec.options.indices.contains(selected)
             ? spec.options[selected] : (spec.params["title"] ?? "")
-        return DrawnPopUpList(
+        let list = DrawnPopUpList(
             label: label,
             rows: spec.options.map { DrawnPopUpList.Row(title: $0) },
             selectedIndex: selected,
             onSelect: { onChange?(String($0)) }
         ).disabled(spec.params["disabled"] == "1")
+        // In a Form's row its title leads and its value trails.
+        guard spec.params["formRow"] == "1", spec.params["labelsHidden"] != "1",
+              let title = spec.params["title"], !title.isEmpty else { return list }
+        return HStack(spacing: 8) {
+            Text(title).foregroundColor(.primary)
+            Spacer(minLength: 0)
+            list
+        }
     case "menu":
         // The drawn button reuses the label. Expand its own controls and
         // native image nodes before the button takes the menu's place.

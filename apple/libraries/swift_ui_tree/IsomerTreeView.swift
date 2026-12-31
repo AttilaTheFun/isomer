@@ -1727,6 +1727,8 @@ struct HostViewBody: View {
                 date: node.v ?? "",
                 time: param("time") ?? "",
                 components: param("components") ?? "date",
+                first: param("minDate").map { ($0, param("minTime")) },
+                last: param("maxDate").map { ($0, param("maxTime")) },
                 onChange: { value in
                     if let edit = node.edit { send(edit, value) }
                 })
@@ -3187,16 +3189,31 @@ struct NativeDatePicker: View {
     let date: String
     let time: String
     let components: String
+    /// A range's ends: a day, and its time where that day is the one shown.
+    let first: (day: String, time: String?)?
+    let last: (day: String, time: String?)?
     let onChange: (String) -> Void
 
     private static let wallClock = TimeZone(identifier: "UTC")!
 
     var body: some View {
-        DatePicker(
-            title,
-            selection: Binding(get: { parse() }, set: { onChange(format($0)) }),
-            displayedComponents: shown)
-            .environment(\.timeZone, Self.wallClock)
+        picker.environment(\.timeZone, Self.wallClock)
+    }
+
+    @ViewBuilder private var picker: some View {
+        let selection = Binding(get: { parse() }, set: { onChange(format($0)) })
+        let from = first.flatMap { formatter().date(from: "\($0.day)T\($0.time ?? "00:00")") }
+        let through = last.flatMap { formatter().date(from: "\($0.day)T\($0.time ?? "23:59")") }
+        // (A feature's ends may be in the wrong order, which no range is.)
+        if let from, let through {
+            DatePicker(title, selection: selection, in: from...max(from, through), displayedComponents: shown)
+        } else if let from {
+            DatePicker(title, selection: selection, in: from..., displayedComponents: shown)
+        } else if let through {
+            DatePicker(title, selection: selection, in: ...through, displayedComponents: shown)
+        } else {
+            DatePicker(title, selection: selection, displayedComponents: shown)
+        }
     }
 
     private var shown: DatePickerComponents {
