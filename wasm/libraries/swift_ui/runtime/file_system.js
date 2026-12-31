@@ -545,19 +545,32 @@ async function createAppFiles(key) {
   }
 
   // --- What is stored now, and a conditional write (`files.refresh`,
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+  // `files.replace`)
+=======
   // `files.replace`, `files.replaceAll`)
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
 
   // Whether this page has changes at `path` that aren't in IndexedDB yet.
   const isPending = (path) => dirty.has(path) || [...writing].some((batch) => batch.has(path));
   function storedJournal() {
     try { return JSON.parse(localStorage.getItem(journalKey) || "null") || {}; } catch (_) { return {}; }
   }
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+  // A closed page's journal has said its last on `path`: the next load must
+  // not lay it over what is stored now.
+  function dropFromJournal(path) {
+    const journal = storedJournal();
+    if (!(path in journal)) return;
+    delete journal[path];
+=======
   // A closed page's journal has said its last on `paths`: the next load must
   // not lay it over what is stored now.
   function dropFromJournal(paths) {
     const journal = storedJournal();
     if (!paths.some((path) => path in journal)) return;
     for (const path of paths) delete journal[path];
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
     try {
       if (Object.keys(journal).length) localStorage.setItem(journalKey, JSON.stringify(journal));
       else localStorage.removeItem(journalKey);
@@ -612,6 +625,32 @@ async function createAppFiles(key) {
   }
   const sameBytes = (a, b) => (a && b ? a.length === b.length && a.every((byte, i) => byte === b[i]) : a === b);
 
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+  // `path` as stored, once this page's own ordinary writes to it are, in one
+  // transaction with what `then` does with it there (its answer's bytes are
+  // this page's copy after it); no other page's write can come in between.
+  async function withStored(path, mode, then) {
+    if (!database) throw new Error("the app's files are kept in memory alone: nothing can be stored");
+    // This page's own ordinary writes first: they have been made already.
+    for (let tries = 0; isPending(path); tries++) {
+      if (tries === 5) throw new Error(`could not store what was written to ${HOME}/${path} before`);
+      await flush();
+      while ([...writing].some((batch) => batch.has(path))) await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const local = atPath(path);
+    if (local && local.type !== REGULAR_FILE) throw new Error(`${HOME}/${path} is a directory`);
+    const stored = await new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, mode, { durability: "strict" });
+      const store = transaction.objectStore(STORE);
+      const range = IDBKeyRange.bound([key, path], [key, path, Infinity]);
+      const keys = store.getAllKeys(range);
+      const records = store.getAll(range);
+      let outcome;
+      let failure;
+      records.onsuccess = () => {
+        try {
+          outcome = then(storedBytes(path, keys.result, records.result), store);
+=======
   // Each of `paths` as stored, once this page's own ordinary writes to them
   // are, in one transaction with what `then` does with them there (the bytes
   // it answers for each are this page's copy after it); no other page's
@@ -641,6 +680,7 @@ async function createAppFiles(key) {
       asked[asked.length - 1].records.onsuccess = () => {
         try {
           outcome = then(asked.map(({ path, keys, records }) => storedBytes(path, keys.result, records.result)), store);
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
         } catch (error) {
           failure = error;
           transaction.abort();
@@ -649,6 +689,35 @@ async function createAppFiles(key) {
       transaction.oncomplete = () => resolve(outcome);
       transaction.onabort = () => reject(failure || transaction.error || new Error("the transaction was given up"));
     });
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+    if (stored.replaced) dropFromJournal(path);
+    takeStored(path, stored);
+    return stored;
+  }
+  async function refreshStored(path) {
+    const { bytes } = await withStored(path, "readonly", (found) => found);
+    return bytes && bytes.slice();
+  }
+  async function replaceStored(path, expected, data) {
+    const stored = await withStored(path, "readwrite", (found, store) => {
+      if (!sameBytes(found.bytes, expected)) return { ...found, replaced: false };
+      if (!data) {
+        store.delete([key, path]);
+        store.delete(blocksFrom(path, 0));
+        return { bytes: null, whole: false, replaced: true };
+      }
+      const file = makeNode(REGULAR_FILE);
+      file.data = data;
+      file.size = data.length;
+      const record = recordOf(file);
+      store.put(record, [key, path]);
+      const count = blockCount(file);
+      for (let index = 0; index < count; index++) store.put(blockOf(file, index), [key, path, index]);
+      store.delete(blocksFrom(path, count));
+      return { bytes: data, whole: false, mtime: record.mtime, replaced: true };
+    });
+    return stored.replaced ? { replaced: true } : { replaced: false, current: stored.bytes && stored.bytes.slice() };
+=======
     if (stored.replaced) dropFromJournal(paths);
     paths.forEach((path, i) => takeStored(path, stored.files[i]));
     return stored;
@@ -692,6 +761,7 @@ async function createAppFiles(key) {
       throw new TypeError("a replacement has { expected, data }, each a Uint8Array or null for no file");
     }
     return { path: relative, expected: expected && expected.slice(), data: data && data.slice() };
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
   }
   // A page's refreshes and replacements, one after another.
   let replacing = Promise.resolve();
@@ -752,8 +822,13 @@ async function createAppFiles(key) {
       return inTurn(() => refreshStored(relative));
     },
     /** Replaces the file at `path` ("/home/app/…") with `data`, or deletes
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+     *  it when `data` is null, if what is stored there is still `expected`: the bytes the caller began from, or
+     *  null for no file. Another tab with the same app has its own copy of
+=======
      *  it when `data` is null, if what is stored there is still `expected`:
      *  the bytes the caller began from, or null for no file. Another tab with the same app has its own copy of
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
      *  the files, read when it opened, and an ordinary write replaces what
      *  the other tab stored since; this one reads, compares and writes in one
      *  transaction. Answers `{ replaced: true }` once that is in
@@ -762,6 +837,17 @@ async function createAppFiles(key) {
      *  the same as is stored. Rejects when nothing could be stored, this
      *  page's copy as it was. Only writers that all ask this way are kept
      *  from replacing each other's: a guest's own writes don't. */
+<<<<<<< 11d3137843cb7de91b15662f23af4f9d5b0ffe62
+    async replace(path, { expected, data } = {}) {
+      const relative = pathUnderHome(path);
+      if (![expected, data].every((bytes) => bytes === null || bytes instanceof Uint8Array)) {
+        throw new TypeError("replace takes { expected, data }, each a Uint8Array or null for no file");
+      }
+      // Copies: the caller may go on writing in its own.
+      const before = expected && expected.slice();
+      const after = data && data.slice();
+      return inTurn(() => replaceStored(relative, before, after));
+=======
     async replace(path, change) {
       const entry = replacement(path, change);
       const { replaced, current } = await inTurn(() => replaceStored([entry]));
@@ -779,6 +865,7 @@ async function createAppFiles(key) {
       const all = entries.map((entry) => replacement(entry?.path, entry));
       if (new Set(all.map(({ path }) => path)).size !== all.length) throw new TypeError("replaceAll takes each path once");
       return inTurn(() => replaceStored(all));
+>>>>>>> 88e7c2c724c444a8db99e5dda8df0da08e33e551
     },
     // `node` and everything in it (a directory moving).
     changedTree(node) {
