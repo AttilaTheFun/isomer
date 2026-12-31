@@ -279,11 +279,15 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
   it opens, closes and becomes a sheet is the same.
 
+- **A `Picker`'s label is words outside a menu.** One with a symbol
+  (`Picker("Theme", systemImage: "paintbrush", selection: …)`, a `Label` as
+  its label) shows its title alone beside the hosts' own pickers
+  (shared/swift_ui_core/PlatformViews.swift); in a menu it has both.
+
 - **What a menu still lacks** (0.89; `Menu`, `.contextMenu`, a toolbar's):
   `ControlGroup`, which SwiftUI draws as a row of symbols over small titles
-  between two lines, and a picker's label as a view (Isomer's `Picker` has a
-  title only). SwiftUI also disables a toggle whose style is `.switch` in a
-  menu; Isomer's stays on. On iOS 27.2 the rest is the same: a section's
+  between two lines. SwiftUI also disables a toggle whose style is `.switch`
+  in a menu; Isomer's stays on. On iOS 27.2 the rest is the same: a section's
   lines and heading (its footer is not shown), dividers, submenus, toggles and
   a picker's choices with a checkmark, `Text` alone dimmed, a second `Text`
   under the first (shared/swift_ui_core/RowActions.swift, `MenuContents`).

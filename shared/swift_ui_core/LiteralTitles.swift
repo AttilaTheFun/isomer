@@ -117,9 +117,15 @@ extension ContentUnavailableView<Label<Text, Image>, Text?, EmptyView> {
 
 // MARK: Titles a host has the characters of
 
-extension Picker {
+extension Picker where Label == Text {
     public init(_ titleKey: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-        self.init(Text(titleKey).content, selection: selection, content: content)
+        self.init(selection: selection, content: content) { Text(titleKey) }
+    }
+}
+
+extension Picker where Label == _SymbolLabel {
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+        self.init(selection: selection, content: content) { _SymbolLabel(titleKey, systemImage: systemImage) }
     }
 }
 

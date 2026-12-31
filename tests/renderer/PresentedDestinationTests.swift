@@ -411,3 +411,32 @@ func checkEditActionsSelection(_ mock: MockRenderer) {
     let swipes = flatNodes(tree) { param($0, "swipeTrailing") != nil }
     expect(swipes.count == 2, "editActions with selection: each row still deletes (\(swipes.count))")
 }
+
+// A `Picker`'s label: words, words with a symbol, or a view. A menu shows the
+// symbol too, a host's own picker the words.
+
+@MainActor
+func checkPickerLabels(_ mock: MockRenderer) {
+    let chosen = Binding.constant(1)
+    @ViewBuilder func choices() -> some View {
+        Text("Name").tag(1)
+        Text("Date").tag(2)
+    }
+    Runtime.shared.installRootView {
+        VStack {
+            Picker("Plain", selection: chosen, content: choices)
+            Picker("Symbol", systemImage: "star", selection: chosen, content: choices)
+            Picker(selection: chosen, content: choices) { Label("View", systemImage: "star") }
+            Picker(selection: chosen, label: HStack { Image(systemName: "star"); Text("First one") }, content: choices)
+            Menu("Menu") {
+                Picker(selection: chosen, content: choices) { Label("Sort", systemImage: "star") }.pickerStyle(.menu)
+            }
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 760)
+    let tree = lastFlatTree(mock, FlatTreeEncoder())
+    let titles = flatNodes(tree) { $0.view == "picker" }.map { param($0, "title") ?? "-" }
+    expect(titles == ["Plain", "Symbol", "View", "First one"], "a picker's label is its title (\(titles))")
+    let menu = flatNodes(tree) { $0.view == "menu" }.first.flatMap { param($0, "layout") } ?? ""
+    expect(menu.hasPrefix("m\u{1E}Sort\u{1E}star\u{1F}"), "a picker's label heads its menu, with its symbol (\(menu.debugDescription))")
+}
