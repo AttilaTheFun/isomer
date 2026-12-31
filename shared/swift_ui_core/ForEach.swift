@@ -46,18 +46,23 @@ extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID {
     /// Rows tagged with their elements' ids, as a selectable List's are
     /// (`List(items, selection:)`): the row collector reads a row's tag.
     init(taggingRowsOf data: Data, content: @escaping (Data.Element) -> Content) {
-        currentData = { data }
-        rows = {
-            let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
-            return _ForEachRows(count: data.count, id: { "\(element($0).id)" }, view: {
-                let row = element($0)
-                return _TaggedView(value: row.id, inner: content(row))
-            })
-        }
+        self.init(taggingRowsOf: data, id: \.id, content: content)
     }
 }
 
 extension ForEach {
+    /// The same by the ids a key path gives (`List(items, id:, selection:)`).
+    init(taggingRowsOf data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
+        currentData = { data }
+        rows = {
+            let element = { (offset: Int) in data[data.index(data.startIndex, offsetBy: offset)] }
+            return _ForEachRows(count: data.count, id: { "\(element($0)[keyPath: id])" }, view: {
+                let row = element($0)
+                return _TaggedView(value: row[keyPath: id], inner: content(row))
+            })
+        }
+    }
+
     public init(
         _ data: Data,
         id: KeyPath<Data.Element, ID>,

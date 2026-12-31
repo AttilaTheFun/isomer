@@ -411,6 +411,10 @@ extension Runtime {
                 noteBuiltWhole("\(typeName(site.view)) registers for the frame (a presentation, a stack, the scheme)")
                 return false
             }
+            guard moveRowLinkTap(from: old, to: node) else {
+                noteBuiltWhole("\(typeName(site.view)) is a list row's link that gained or lost its tap")
+                return false
+            }
             // Retarget the header only after all checks pass, with no
             // second site that could still force a whole build.
             if let nav = ctx.navigation, nav.changesTitleScroll(replacing: old, with: node) {
