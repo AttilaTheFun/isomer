@@ -353,7 +353,13 @@ extension ControlGroup: _PrimitiveView {
         // Hosts with the system's own make it from its buttons: what they
         // say is here, what each does on the segment of the same place.
         let native = segments.allSatisfy(\.isButton)
+        // Off, it is dimmed whole, and not its buttons once more.
         let allOff = !ctx.env.isEnabled
+        if allOff {
+            if sub.env.disabledDimming > 0 { sub.env.opacity /= sub.env.disabledDimming }
+            sub.env.disabledDimming = 1
+            sub.env.isEnabled = true
+        }
         let row = HStack(spacing: 0) {
             ForEach(segments.indices, id: \.self) { at in
                 _ControlSegment(menu: menu, part: segments[at], allOff: allOff)
@@ -408,11 +414,26 @@ private struct _ControlSegment: View {
                     }
             }
             .buttonStyle(.plain)
-            .disabled(item.disabled)
+            ._switchedOff(item.disabled)
             .accessibilityLabel(item.title)
             ._hostPart("segment")
         case .menu(let title, let symbol, let parts):
-            Menu { _MenuParts(menu: menu, parts: parts) } label: { face(title, symbol) }
+            Menu { _MenuParts(menu: menu, parts: parts) } label: { face(title, symbol, off: allOff) }.disabled(allOff)
+        }
+    }
+}
+
+extension View {
+    /// A button that says it is disabled and does nothing, its label drawn as
+    /// it is (`.disabled` dims it).
+    fileprivate func _switchedOff(_ off: Bool) -> some View {
+        _ModifiedView(child: self, descend: "off", pure: true) { inner, _ in
+            if off {
+                inner.tapAction = {}
+                inner.buttonDisabled = true
+                inner.pressFeedback = .none
+            }
+            return inner
         }
     }
 }

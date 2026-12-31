@@ -51,6 +51,9 @@ func checkControlGroups(_ mock: MockRenderer) {
            "the system's group knows its buttons: \((param(all[0], "cgItems") ?? "none").debugDescription)")
     expect(param(all[1], "cgOn") == "1\n", "and which toggle is on: \((param(all[1], "cgOn") ?? "none").debugDescription)")
     expect(all.map { param($0, "cgOff") ?? "" } == ["", "", "1"], "and whether it is disabled whole")
+    expect(all.map { segments($0).map { flatNodes($0) { param($0, "disabled") == "1" }.count } } == [[0, 1, 0], [0, 0], [1, 1, 1]], "a disabled one says so")
+    func strength(_ node: IsoFlat_Node) -> Double { flatNodes(node) { ($0.opacity ?? 1) < 1 }.reduce(1) { $0 * Double($1.opacity ?? 1) } }
+    expect(strength(all[0]) == 1 && strength(all[2]) == 0.5, "a disabled group is drawn at half its strength, once: \(strength(all[0])), \(strength(all[2]))")
     for tap in taps(segments(all[0])[0]) + taps(segments(all[0])[2]) { frame.send(tap) }
     expect(pressed == ["Cut", "Words"], "a segment does what its button does: \(pressed)")
     for tap in taps(segments(all[0])[1]) + segments(all[2]).flatMap(taps) { frame.send(tap) }
