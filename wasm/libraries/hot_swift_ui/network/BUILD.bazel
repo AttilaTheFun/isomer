@@ -21,7 +21,11 @@ swift_library(
         "Extern",
     ] + LIBRARY_EVOLUTION_COPTS,
     linkopts = select({
-        "@platforms//os:wasi": ["@$(location //wasm/libraries/swift_ui:hot_exports)"],
+        "@platforms//os:wasi": [
+            "@$(location //wasm/libraries/swift_ui:hot_exports)",
+            # What runs the guest's tasks, off the host's queue.
+            "-Wl,--export-if-defined=swift_ffi_task_run",
+        ],
         "//conditions:default": [],
     }),
     module_name = "HotBridge",

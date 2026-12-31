@@ -21,10 +21,11 @@ final class WasmKitGuestTempDirTests: XCTestCase {
 
     private static func temp() -> URL { FileManager.default.temporaryDirectory }
 
-    /// The guest run directories that exist right now.
+    /// This process's guest run directories that exist right now: other tests
+    /// and apps on the machine make theirs beside them.
     private static func runDirectories() -> Set<String> {
         let items = (try? FileManager.default.contentsOfDirectory(atPath: temp().path)) ?? []
-        return Set(items.filter { $0.hasPrefix("isomer-guest-") })
+        return Set(items.filter { $0.hasPrefix("isomer-guest-\(ProcessInfo.processInfo.processIdentifier)-") })
     }
 
     private static func imports() -> WasmHostImports {
