@@ -1,6 +1,7 @@
 // How often a web page in an app is loaded while the inspector beside it and
-// the sheets over it come and go: once. The frames are the ones the Swift
-// side makes (tests/renderer's PageScreen), drawn by the component renderer,
+// the sheets over it come and go, and as a split view's detail while the
+// window gets narrow and wide: once. The frames are the ones the Swift side
+// makes (tests/renderer's PageScreen, PageSplit), drawn by the component renderer,
 // and a load is what one is in a browser: an <iframe> put into the page, or
 // moved in it, itself or with what it is in, and its address set there.
 
@@ -34,19 +35,25 @@ const { decodeTree } = await import("./flat_tree.js");
 const tests = path.join(process.env.TEST_SRCDIR, process.env.TEST_WORKSPACE, "tests/renderer");
 const lines = execFileSync("bash", [path.join(tests, "run_renderer_test.sh"), "--page-frames"], { encoding: "utf8", maxBuffer: 1 << 26 });
 const frames = lines.trim().split("\n").map((line) => line.split(" "));
-check("every frame came", frames.length, 13);
+check("every frame came", frames.length, 19);
 
-const container = body.appendChild(new FakeNode("div"));
-const renderer = createDOMTreeRenderer({ container, sendEvent() {} });
-const words = { inspector: ["Details"], "inspector-as-sheet": ["Details"], "second-sheet": ["Details", "Sheet", "Second"], "sheet-narrow": ["Sheet"], "all-closed": [] };
+const words = { inspector: ["Details"], "inspector-as-sheet": ["Details"], "second-sheet": ["Details", "Sheet", "Second"], "sheet-narrow": ["Sheet"], "all-closed": [],
+  split: ["Row"], "split-narrow": ["Back"], "split-wide-again": ["Row"], "split-detail-only": [], "split-phone": ["Back"], "split-back": ["Row"] };
+let container, renderer;
 for (const [name, width, bytes] of frames) {
+  if (name === "closed" || name === "split") {   // another app
+    loads = 0;
+    container = body.appendChild(new FakeNode("div"));
+    renderer = createDOMTreeRenderer({ container, sendEvent() {} });
+  }
   window.innerWidth = Number(width);
   renderer.render(decodeTree(new Uint8Array(Buffer.from(bytes, "hex"))), true);
   await committed();
   const shown = container.all().filter((element) => element.localName === "iframe").map((frame) => frame.getAttribute("src"));
   check(`${name}: the page, loaded so far`, [shown, loads], [["https://example.org/"], 1]);
   if (words[name]) {
-    const found = ["Details", "Sheet", "Second"].filter((word) => container.all().some((element) => element.textContent === word));
+    const found = ["Details", "Sheet", "Second", "Row", "Back"].filter((word) => container.all().some((element) =>
+      element.textContent === word || element.getAttribute("aria-label") === word || element.getAttribute("title") === word));
     check(`${name}: what is beside or over it`, found, words[name]);
   }
 }

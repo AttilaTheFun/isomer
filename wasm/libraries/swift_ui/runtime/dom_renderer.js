@@ -2480,7 +2480,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       setCollapsed(next);
       if (edit) sendEvent(edit, `visibility:${next ? "detailOnly" : "all"}`);
     };
-    const desk = (name, index, toggle) => h(DesktopColumn, { key: name, node: nodes[index], column: name, toggle });
+    const desk = (name, index, toggle) => h(SplitColumn, { key: "column", node: nodes[index], column: name, toggle });
     const divider = (k) => h("div", {
       key: k,
       style: { width: 1, flex: "none", alignSelf: "stretch", background: dark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.12)" },
@@ -2537,14 +2537,43 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // A compact pane sits on its content's ground, as iOS's do: an
     // inset-grouped list's or a Form's grouped grey, the page's white (or
     // black) behind anything else (a conversation).
-    return h(CompactPane, { key: `pane${pane}`, pane, node: nodes[pane], background: paneGround(nodes[pane], dark),
-      onBack: pane > 0 ? () => setPane(pane - 1) : null, dark });
+    // The column has the place it has at regular width (this row, its own
+    // box, its SplitColumn), so a window that gets narrow or wide keeps what
+    // is on it: a web page or a map there would start again.
+    const name = paneNames[pane];
+    return h("div", {
+      style: { display: "flex", flexDirection: "column", flex: 1, width: "100%", minHeight: 0, alignSelf: "stretch" },
+    }, h("div", {
+      key: name,
+      style: {
+        flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0,
+        alignSelf: "stretch", width: "100%", background: paneGround(nodes[pane], dark),
+      },
+    }, h(SplitColumn, { key: "column", node: nodes[pane], column: name, compact: true, onBack: pane > 0 ? () => setPane(pane - 1) : null })));
   }
 
-  // A column at regular width, rendered here (not the eagerly rendered kid)
-  // so the navigation stack at its root sees which column it is.
-  function DesktopColumn({ node, column, toggle }) {
+  // A split's column, rendered here (not the eagerly rendered kid) so the
+  // navigation stack at its root sees which column it is at regular width,
+  // and the split's Back on a phone. Both have it as the same element.
+  function SplitColumn({ node, column, toggle, compact, onBack }) {
     if (!node) return null;
+    const kid = compact ? compactPane(node, column, onBack) : desktopColumn(node, column, toggle);
+    // The rendered kid is an element whose own children may render later, so
+    // whether a navigation stack took the Back is only known now; the row
+    // above it shows when the pane has none at its root (see navStack).
+    const back = compact && onBack && !paneHasNavStack(kid) ? h("button", {
+      key: "back", type: "button", "aria-label": "Back",
+      onClick: onBack,
+      style: {
+        border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint)", cursor: "pointer",
+        fontSize: 16, flex: "none",
+        fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
+      },
+    }, "‹ Back") : null;
+    return h(R.Fragment, null, back, kid);
+  }
+
+  function desktopColumn(node, column, toggle) {
     const previous = currentDesktopColumn;
     currentDesktopColumn = { column, toggle, taken: false, node };
     const stack = columnRootStack(node);
@@ -2562,42 +2591,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     }
   }
 
-  function CompactPane({ pane, node, background, onBack, dark }) {
-    // Render the pane's node HERE (not the eagerly rendered kid) so its
-    // navstack sees the split's back handler while it builds its bar.
+  function compactPane(node, column, onBack) {
     const previous = currentSplitBack;
     currentSplitBack = onBack ? { back: onBack } : null;
-    let kid;
     try {
-      kid = render(node, `pane${pane}:${node.k}${node.view || ""}`, "v");
+      return render(node, `${column}:${node.k}${node.view || ""}`, "v");
     } finally {
       currentSplitBack = previous;
     }
-    const rendered = h("div", {
-      style: {
-        flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0,
-        alignSelf: "stretch", width: "100%", background,
-      },
-    }, kid);
-    // React renders `kid` lazily, so whether a navstack claimed the back
-    // handler is only known after this render; the fallback row shows when
-    // the pane's tree has no navstack root (see navStack).
-    const rows = [];
-    if (onBack && !paneHasNavStack(kid)) {
-      rows.push(h("button", {
-        key: "back", type: "button", "aria-label": "Back",
-        onClick: onBack,
-        style: {
-          border: "none", background: "none", textAlign: "left", padding: "10px 14px", color: "var(--iso-tint)", cursor: "pointer",
-          fontSize: 16, flex: "none",
-          fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
-        },
-      }, "‹ Back"));
-    }
-    rows.push(h(R.Fragment, { key: "pane" }, rendered));
-    return h("div", {
-      style: { display: "flex", flexDirection: "column", flex: 1, width: "100%", minHeight: 0, alignSelf: "stretch" },
-    }, rows);
   }
 
   // Whether a rendered pane's element tree starts (within a few wrapper

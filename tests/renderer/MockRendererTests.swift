@@ -896,10 +896,24 @@ struct PageScreen: View {
     }
 }
 
-/// `--page-frames`: the frames of PageScreen a web host is sent while its
-/// inspector and its sheets come and go, a line each, "<name> <window's
-/// width> <the bytes in hex>": tests/web_renderer/page_loads_test.mjs draws
-/// them and counts how often the page is loaded.
+/// The page as a split view's detail, a row beside it chosen.
+struct PageSplit: View {
+    let hidden: Bool
+    @State private var chosen: Int? = 1
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(hidden ? .detailOnly : .all)) {
+            List(selection: $chosen) { Text("Row").tag(1) }.navigationTitle("Rows")
+        } detail: {
+            WebView(url: URL(string: "https://example.org/")).navigationTitle("Page")
+        }
+    }
+}
+
+/// `--page-frames`: the frames a web host is sent of PageScreen while its
+/// inspector and its sheets come and go, then of PageSplit as its window
+/// gets narrow and wide, a line each, "<name> <window's width> <the bytes in
+/// hex>": tests/web_renderer/page_loads_test.mjs draws them and counts how
+/// often the page is loaded.
 @MainActor
 func printPageFrames(_ mock: MockRenderer) {
     let host = StubHost(), wide = (1280, 832), narrow = (390, 844)
@@ -929,6 +943,17 @@ func printPageFrames(_ mock: MockRenderer) {
         guard let tree = mock.lastTree else { return expect(false, "a page renders") }
         let hex = FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
         print(step.name, step.window.width, hex)
+    }
+    var hidden = false
+    Runtime.shared.installRootView { PageSplit(hidden: hidden) }
+    for (name, width, hides) in [("split", 1280, false), ("split-narrow", 590, false), ("split-wide-again", 880, false),
+                                 ("split-detail-only", 1280, true), ("split-phone", 390, true), ("split-back", 1280, false)] {
+        hidden = hides
+        Runtime.shared.resize(width: Double(width), height: 832)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        guard let tree = mock.lastTree else { return expect(false, "a split view renders") }
+        print(name, width, FlatTreeEncoder().encode(root: tree).map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined())
     }
 }
 
