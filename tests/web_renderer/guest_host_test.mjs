@@ -192,5 +192,59 @@ decodes[3].resolve();
 await settle();
 check("a stopped guest draws no more and keeps no picture", [artist.drawn.length, closed], [5, 3]);
 
+// A guest may be anybody's: one that names the page's picture, or another
+// guest's, leaves it as it is, and so does its end.
+const { registerImageBytes, resolveImageSource } = await import("./hot/runtime/raster.js");
+const [owner, thief] = [await picturesGuest(), await picturesGuest()];
+const theirs = "isomer-image://cg-b-1", pages = "isomer-image://logo";
+registerImageBytes(pages, new Uint8Array([1]));
+owner.frame(theirs, "AAEC");
+decodes.at(-1).resolve();
+await settle();
+const before = [resolveImageSource(theirs), resolveImageSource(pages), decodes.length, closed];
+const after = () => [resolveImageSource(theirs), resolveImageSource(pages), decodes.length, closed];
+thief.frame(theirs, "AwQ=");
+thief.frame(pages, "AwQ=");
+thief.frame("https://example.com/logo.png", "AwQ=");
+thief.command("releaseImage", theirs);
+thief.frame("star", "not base64!");
+await settle();
+check("a guest's picture takes nobody else's place", [after(), resolveImageSource("https://example.com/logo.png")], [before, "https://example.com/logo.png"]);
+check("nor holds up its frames", thief.drawn.length, 4);
+thief.stop();
+check("nor does its end", after(), before);
+check("the owner's is drawn still", createRasterHost().imageInfo(theirs, true).state, 1);
+owner.frame(pages + "2", "AAEC");
+registerImageBytes(pages + "2", new Uint8Array([2]));
+const own = resolveImageSource(pages + "2");
+decodes.at(-1).resolve();
+await settle();
+owner.stop();
+check("the page's takes a guest's", [resolveImageSource(pages + "2") === own, own.startsWith("blob:"), resolveImageSource(theirs)], [true, true, theirs]);
+
+// A picture whose decoding never ends holds its frame, and those after it,
+// for a second; an error in one of them stops none of the others.
+const slow = await picturesGuest();
+const draw = slow.drawn.push;
+slow.drawn.push = function (bytes) {
+  draw.call(this, bytes);
+  if (decoder.decode(bytes).includes("torn")) throw new Error("torn");
+};
+const reported = [];
+globalThis.reportError = (error) => reported.push(error.message);
+slow.frame("isomer-image://cg-c-1", "AAEC");
+slow.frame("torn");
+slow.frame("star");
+await new Promise((resolve) => setTimeout(resolve, 500));
+check("a frame waits half a second", slow.drawn.length, 0);
+await new Promise((resolve) => setTimeout(resolve, 700));
+check("and no longer than one, with those after it", [slow.drawn.length, reported], [3, ["torn"]]);
+slow.frame("star");
+check("the next is drawn as it comes", slow.drawn.length, 4);
+decodes.at(-1).resolve();
+await settle();
+check("the picture is there when it is", createRasterHost().imageInfo("isomer-image://cg-c-1", true).state, 1);
+slow.stop();
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

@@ -122,7 +122,8 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
   // A frame that shows a picture for the first time is drawn once that is
   // decoded, as Apple's SwiftUI draws a `CGImage` in the frame that has it:
   // no frame is without it, nor without the one it replaces. The frames after
-  // it wait behind it. Every other frame is drawn as it comes.
+  // it wait behind it, for a second at most: then it is drawn as it is, and
+  // the picture when it is there. Every other frame is drawn as it comes.
   const frames = [];
   let framesReceived = 0;
   const pictures = new Set(); // this guest's, for as long as it holds them
@@ -137,21 +138,39 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     if (!frame.decoding && !frames.length) return drawFrame(frame);
     frames.push(frame);
     if (!frame.decoding) return;
-    Promise.all(added.map(([source, data]) => {
-      pictures.add(source);
-      return decodeImage(source, bytesOfBase64(data), !!surface);
-    })).then(() => {
+    const ready = () => {
+      if (!frame.decoding) return;
+      clearTimeout(limit);
       frame.decoding = false;
-      while (exports && frames.length && !frames[0].decoding) drawFrame(frames.shift());
-    });
+      while (exports && frames.length && !frames[0].decoding) {
+        // What a frame drawn as it comes throws goes to the page's errors
+        // (out of its animation frame); so does this, and the rest is drawn.
+        try {
+          drawFrame(frames.shift());
+        } catch (error) {
+          (globalThis.reportError ?? console.error)(error);
+        }
+      }
+    };
+    const limit = setTimeout(ready, 1000);
+    Promise.all(added.map(([source, data]) => {
+      let bytes;
+      try { bytes = bytesOfBase64(data); } catch { return null; }
+      const decoding = decodeImage(source, bytes, !!surface, pictures);
+      if (decoding) pictures.add(source);
+      return decoding;
+    })).then(ready);
   }
   function drawFrame(frame) {
-    if (surface) surface.bridge.applyPatch(frame.bytes);
-    else renderer.render(frame.tree);
-    while (released.length && released[0].frame <= frame.number) forget(released.shift().source);
+    try {
+      if (surface) surface.bridge.applyPatch(frame.bytes);
+      else renderer.render(frame.tree);
+    } finally {
+      while (released.length && released[0].frame <= frame.number) forget(released.shift().source);
+    }
   }
   function forget(source) {
-    if (pictures.delete(source)) releaseImage(source);
+    if (pictures.delete(source)) releaseImage(source, pictures);
   }
 
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");

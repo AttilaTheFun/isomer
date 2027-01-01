@@ -262,7 +262,15 @@ private func namePictures() {
     #if os(WASI) && canImport(ImageIO)
     guard _ImageIOHost.scope.isEmpty else { return }
     _ImageIOHost.scope = String(UInt32.random(in: 1 ... .max), radix: 36) + "-"
-    _ImageIOHost.release = { releasePicture($0) }
+    _ImageIOHost.release = { source in
+        #if _runtime(_multithreaded)
+        // (The last reference may go on any thread.)
+        Task { @MainActor in releasePicture(source) }
+        #else
+        // A guest's one thread.
+        releasePicture(source)
+        #endif
+    }
     #endif
 }
 
