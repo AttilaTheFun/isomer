@@ -4339,7 +4339,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (isAlert) {
       return h("div", {
         style: { position: "fixed", inset: 0, ...PRESENTED_HITS, display: "flex", zIndex: presentedZ() ?? 20, alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" },
-        onClick: () => sendEvent(n.dismiss, ""),
+        // A dialog goes at a click beside it; an alert waits for a button.
+        onClick: canDismiss ? () => sendEvent(n.dismiss, "") : undefined,
       }, h(Modal, {
         role: "alertdialog", "aria-label": n.title || undefined, kids,
         onEscape: () => sendEvent(n.dismiss, ""),

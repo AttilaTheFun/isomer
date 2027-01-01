@@ -88,7 +88,7 @@ extension View {
         item data: Binding<T?>,
         @ViewBuilder actions: @escaping (T) -> A
     ) -> some View {
-        _confirmationDialog(String(title), item: data, titleVisibility: .visible, actions: actions, message: { _ in "" })
+        _confirmationDialog(String(title), item: data, titleVisibility: .visible, waits: true, actions: actions, message: { _ in "" })
     }
 
     nonisolated public func alert<A: View, T>(
@@ -114,7 +114,7 @@ extension View {
         @ViewBuilder actions: @escaping (T) -> A,
         @ViewBuilder message: @escaping (T) -> M
     ) -> some View {
-        _confirmationDialog(String(title), item: data, titleVisibility: .visible, actions: actions,
+        _confirmationDialog(String(title), item: data, titleVisibility: .visible, waits: true, actions: actions,
                             message: { _extractText(message($0)) })
     }
 

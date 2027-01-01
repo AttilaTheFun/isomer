@@ -107,11 +107,13 @@ public struct SwitchToggleStyle: ToggleStyle, _BuiltInToggleStyle {
 public struct ButtonToggleStyle: ToggleStyle {
     nonisolated public init() {}
     nonisolated public func makeBody(configuration: Configuration) -> some View {
+        _StackScopedView(content: Self.button(configuration), keyPath: \.buttonStyleStack,
+                         value: configuration.isOn ? ButtonStyleOption.borderedProminent : .bordered)
+    }
+
+    fileprivate nonisolated static func button(_ configuration: Configuration) -> Button<Configuration.Label> {
         let isOn = configuration.$isOn
-        let selected = isOn.wrappedValue
-        let button = Button { isOn.wrappedValue = !isOn._read() } label: { configuration.label }
-        return _StackScopedView(content: button, keyPath: \.buttonStyleStack,
-                                value: selected ? ButtonStyleOption.borderedProminent : .bordered)
+        return Button { isOn.wrappedValue = !isOn._read() } label: { configuration.label }
     }
 }
 
@@ -147,12 +149,19 @@ extension Toggle {
         let enclosing = Runtime.shared.toggleStyleStack
         Runtime.shared.toggleStyleStack.removeLast()
         defer { Runtime.shared.toggleStyleStack = enclosing }
-        let made = custom(configuration)
+        let isButton = enclosing.last?.customType == ObjectIdentifier(ButtonToggleStyle.self)
         var sub = ctx.descend("togglestyle")
-        let node = buildNode(view: made, ctx: &sub)
-        // A native host can restore Toggle semantics without guessing from
-        // the label or border. The button and its tap remain the fallback.
-        if enclosing.last?.customType == ObjectIdentifier(ButtonToggleStyle.self) {
+        let node: RenderNode
+        if isButton, Runtime.shared.buttonStyleStack.last?.custom != nil {
+            // The app supplies the style. Build the same live button
+            // without installing the default bordered style over it.
+            node = buildNode(view: ButtonToggleStyle.button(configuration), ctx: &sub)
+        } else {
+            node = buildNode(view: custom(configuration), ctx: &sub)
+        }
+        // Keep selection on either kind of button. Only a built-in
+        // button style has a name for the native host to apply.
+        if isButton {
             node.hostHints.append(("buttonToggle", isOn.wrappedValue ? "1" : "0"))
             if let style = Runtime.shared.buttonStyleStack.last, style.custom == nil {
                 node.hostHints.append(("toggleButtonStyle", style.name))
