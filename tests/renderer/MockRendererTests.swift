@@ -5313,6 +5313,7 @@ struct Main {
         checkHandlePrefix(mock)
         checkForgottenSceneIsReleased(mock)
         checkRoundedCorners()
+        checkRasterCache()
         checkPresentedDestinations(mock)
         checkEllipticalGradient(mock)
         checkDatePickerValue(mock)

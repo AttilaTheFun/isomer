@@ -36,6 +36,7 @@ swift_binary(
         "OwnStateTests.swift",
         "PictureSizeTests.swift",
         "PresentedDestinationTests.swift",
+        "RasterCacheTests.swift",
         "ReaderPresentationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
@@ -43,6 +44,7 @@ swift_binary(
         "ToolbarViewsTests.swift",
         "WebPageTests.swift",
         "WireMessages.swift",
+        "//shared/renderers:RasterCache.swift",
         # The Isomer module's WebView and WebPage, with what they stand on.
         "//shared/swift_highlighter:srcs",
         "//shared/swift_ui_extensions:JSON.swift",

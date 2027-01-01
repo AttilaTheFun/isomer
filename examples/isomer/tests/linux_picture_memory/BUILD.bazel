@@ -1,0 +1,23 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# What a window on Linux keeps of the pictures an app decodes, shows and lets
+# go of: the app is the test, its window SDL's offscreen one, and it ends
+# itself with what it measured. Mesa's software renderer keeps textures in
+# the process' own memory, so that is the app's whole use of them.
+swift_test(
+    name = "linux_picture_memory_test",
+    size = "small",
+    srcs = ["PictureMemoryApp.swift"],
+    copts = ["-parse-as-library"],
+    discover_tests = False,
+    env = {
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "SDL_VIDEODRIVER": "offscreen",
+    },
+    module_name = "PictureMemoryApp",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "@isomer//linux/libraries/image_io",
+        "@isomer//linux/libraries/swift_ui",
+    ],
+)
