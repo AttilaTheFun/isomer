@@ -849,6 +849,8 @@ own changes, and this page gathers them.
 
 ## From 0.89 to 0.90
 
+- A `Toggle` with `.toggleStyle(.button)` now uses the app's `ButtonStyle`
+  when one surrounds it. Previously it kept its default border.
 - **Several views directly in a `ScrollView`, a window, a sheet, a cover, a
   popover or a `NavigationStack` stand one below the other**, as SwiftUI has
   them; they were on top of each other. If you relied on that, for a
