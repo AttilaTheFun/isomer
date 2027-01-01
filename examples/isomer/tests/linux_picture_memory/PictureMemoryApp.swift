@@ -28,7 +28,7 @@ private struct PicturesView: View {
     }
 
     private func run() async {
-        let sheets = (0..<64).map { sheet(grey: $0 % 2 == 0) }
+        let sheets = (0..<64).map { drawnSheet(grey: $0 % 2 == 0) }
         try? await Task.sleep(for: .milliseconds(500))
         let before = megabytes()
         var failed = false
@@ -48,6 +48,7 @@ private struct PicturesView: View {
         await frames()
         let left = megabytes() - before
         // Two pictures' textures and pixels are 64 MB.
+        check(most > 30, "the pictures are drawn")
         check(most < 200, "two at a time, each let go of: \(most) MB more at most")
         check(left < 60, "none left: \(left) MB more")
 
@@ -77,11 +78,11 @@ private struct PicturesView: View {
 /// What the process holds in memory (`/proc/self/statm`, its second number, in pages).
 private func megabytes() -> Int {
     let fields = (try? String(contentsOfFile: "/proc/self/statm", encoding: .utf8))?.split(separator: " ") ?? []
-    return fields.count > 1 ? (Int(fields[1]) ?? 0) * Int(getpagesize()) >> 20 : 0
+    return fields.count > 1 ? (Int(fields[1]) ?? 0) * Int(getpagesize()) / 1_048_576 : 0
 }
 
 /// A PNG of 2,048 by 2,048, a bit a pixel, stored without compression.
-private func sheet(grey: Bool) -> Data {
+private func drawnSheet(grey: Bool) -> Data {
     let side = 2048
     var png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
     func number(_ value: Int) -> Data { Data([24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) }) }

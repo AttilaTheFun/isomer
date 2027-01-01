@@ -488,6 +488,15 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         GLESRendererSurface.shared.check()
         let surface = GLESRendererSurface.shared
         let gpuRenderer = MetalRenderer(services: AndroidHostBridge(), surface: surface)
+        // A picture's bitmap goes at once (above), its texture on the thread
+        // that draws, where there is a context to delete it from.
+        let releaseBitmap = _ImageIOHost.release
+        _ImageIOHost.release = { source in
+            releaseBitmap?(source)
+            Task { @MainActor in
+                if surface.check() { gpuRenderer.registerImage(source, bytes: []) }
+            }
+        }
         _boundRendererName = "SwiftGPU" // TODO: Rename alongside the drive matrix label.
         androidLog("MetalRenderer on \(surface.backendName)")
         Renderer.bind(gpuRenderer)
