@@ -117,5 +117,21 @@ for (const [name, tree, expected] of [
       [true, "", seen[0][2], true]]);
 }
 
+{
+  // A tap's box around a rounded clip: the press shows in the clip alone.
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent: () => {} });
+  const seen = [];
+  const cut = (params) => ({ k: "box", radius: 9999, params, ch: [] });
+  for (const child of [cut({ clip: "1" }), cut({ clip: "1", clipShape: "circle" }), cut({}), { k: "box", params: { clip: "1" }, ch: [] }]) {
+    renderer.render({ k: "stack", axis: "v", ch: [{ k: "box", tap: "tap", params: { a11yId: "tap" }, ch: [child] }] });
+    await committed();
+    const { className, attributes } = container.all().find((element) => element.attributes["data-testid"] === "tap");
+    const names = (className ?? attributes.class).split(" ");
+    seen.push([names.includes("iso-tap"), names.includes("iso-holds-clip")]);
+  }
+  check("a tap around a capsule, a circle, a fill with corners and a plain clip", seen, [[true, true], [true, true], [true, false], [true, false]]);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

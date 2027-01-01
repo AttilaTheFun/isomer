@@ -41,6 +41,7 @@ internal class PictureCase(line: String) {
     /** What one view's shape is next is drawn by the view that has it. */
     val view: Any = if (parts[1].startsWith("switch")) "switch" else this
     val clips = parts[0] == "clip"
+    val taps = clips && parts[1].startsWith("tap")
     val tree: UNode by lazy {
         val node = Base64.decode(parts[6], Base64.DEFAULT)
         // A patch of one op: the whole tree, at "n".
@@ -87,13 +88,15 @@ private val elsewhere = setOf("vstack own big", "padding own big", "two own big"
 
 /** What is wrong with what a clip leaves: points from the place's middle, and
  *  whether the red view is there to see. */
-internal fun clipFaults(case: PictureCase, window: View, corner: Offset, density: Float): List<String> {
+internal fun clipFaults(case: PictureCase, window: View, corner: Offset, density: Float, pressed: Boolean = false): List<String> {
     val shot = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
     window.draw(Canvas(shot))
     return case.wanted.chunked(3).mapNotNull { (x, y, wanted) ->
         val color = shot.getPixel((corner.x + (case.width / 2 + x) * density).toInt(), (corner.y + (case.height / 2 + y) * density).toInt())
         val red = Color.red(color) > 200 && Color.green(color) < 100 && Color.blue(color) < 100
-        if (red == (wanted == 1.0)) null else "${case.name}: at $x, $y it is #${Integer.toHexString(color)}"
+        // Pressed, what is seen may be tinted; what is cut away is as it was.
+        val right = if (pressed) wanted == 1.0 || color == shot.getPixel((corner.x + 1).toInt(), (corner.y + 1).toInt()) else red == (wanted == 1.0)
+        if (right) null else "${case.name}: at $x, $y it is #${Integer.toHexString(color)}${if (pressed) ", pressed" else ""}"
     }
 }
 

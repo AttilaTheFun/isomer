@@ -452,7 +452,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:" + HITS + "}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
-      ".iso-tap:not(.iso-own-press):active{background-color:rgba(120,120,128,0.18) !important}" +
+      ".iso-tap:not(.iso-own-press,.iso-holds-clip):active{background-color:rgba(120,120,128,0.18) !important}" +
+      // (In the corners its rounded clip cuts a tap lands, and shows nothing.)
+      ".iso-holds-clip:not(.iso-own-press):active>*{background-color:rgba(120,120,128,0.18) !important}" +
       ".iso-switch{appearance:none;-webkit-appearance:none;width:44px;height:26px;flex:none;" +
       "border-radius:13px;background:rgba(120,120,128,0.35);position:relative;outline:none;" +
       "cursor:pointer;transition:background 0.15s;border:none;margin:0}" +
@@ -955,6 +957,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       };
       // Web-idiomatic press feedback on tappable regions.
       props.className = ((props.className || "") + " iso-tap").trim();
+      const held = n.ch && n.ch.length === 1 && !n.padding ? n.ch[0] : null;
+      if (held && held.radius && held.params && held.params.clip === "1") props.className += " iso-holds-clip";
       // A button (one that shows its press, or whose style does), not a view
       // with a tap gesture: Tab reaches it, Enter and Space press it, and a
       // screen reader hears what it is. A pointer's press doesn't focus it, as

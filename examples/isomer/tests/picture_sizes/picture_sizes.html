@@ -74,8 +74,8 @@ while (left.length && performance.now() < ends) {
   await new Promise((resolve) => setTimeout(resolve, 100));
   left = faults();
 }
-// What is cut away can't be pressed either.
-if (clips.length < 8) left.push(`only ${clips.length} clips`);
+// What is cut away isn't there to press either, but a tap gesture is.
+if (clips.length < 18) left.push(`only ${clips.length} clips`);
 let kept = null;
 for (const { name, box, tree, renderer, wanted } of clips) {
   if (renderer === switched?.renderer) {
@@ -90,6 +90,7 @@ for (const { name, box, tree, renderer, wanted } of clips) {
   for (let i = 0; i < wanted.length; i += 3) {
     const at = document.elementFromPoint(middle[0] + wanted[i], middle[1] + wanted[i + 1]);
     const seen = !!at?.closest('[data-testid="beyond"]');
+    if (name.startsWith("clip tap") && !at?.closest("[data-tap]")) left.push(`${name}: a tap at ${wanted[i]}, ${wanted[i + 1]} is lost`);
     if (seen !== (wanted[i + 2] === 1)) left.push(`${name}: at ${wanted[i]}, ${wanted[i + 1]} it is ${seen ? "there" : "cut away"}`);
   }
 }

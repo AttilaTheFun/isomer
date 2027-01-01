@@ -128,6 +128,19 @@ class MainActivity : ComponentActivity() {
                     val faults = if (case.clips) clipFaults(case, window.decorView, corner[0], density)
                         else listOfNotNull(pictureFault(case, window.decorView, corner[0], density))
                     wrong += faults
+                    // A tap gesture is there to press also where the clip cuts.
+                    if (case.taps) for ((x, y) in case.wanted.chunked(3)) {
+                        sent.clear()
+                        val middle = corner[0] + Offset(case.width.toFloat() / 2 + x.toFloat(), case.height.toFloat() / 2 + y.toFloat()) * density
+                        val finger = Finger(middle, density)
+                        finger.down()
+                        // A press shows in the clip alone.
+                        repeat(4) { frames() }
+                        wrong += clipFaults(case, window.decorView, corner[0], density, pressed = true)
+                        finger.up()
+                        frames()
+                        if (sent.count { it.endsWith(".tap=") } != 1) wrong += "${case.name}: a tap at $x, $y sent $sent"
+                    }
                     if (faults.isNotEmpty()) misplaced += 1
                 }
                 picture.value = null
