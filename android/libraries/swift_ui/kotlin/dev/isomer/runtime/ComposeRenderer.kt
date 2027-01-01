@@ -273,6 +273,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.Canvas
@@ -683,8 +685,10 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
     if (formRole == "row") m = m.defaultMinSize(minHeight = 56.dp)
     if (n.expandW) m = m.fillMaxWidth()
     if (n.expandH) m = m.fillMaxHeight()
-    n.width?.let { m = m.width(it.dp) }
-    n.height?.let { m = m.height(it.dp) }
+    // `.frame(width:height:)`: that size also where there is less room, over
+    // both edges alike, as SwiftUI's (Compose's own would shrink to the room).
+    n.width?.let { m = m.requiredWidth(it.dp) }
+    n.height?.let { m = m.requiredHeight(it.dp) }
     // Finite frame bounds (`.frame(minWidth:maxWidth:minHeight:maxHeight:)`,
     // the minW/maxW/minH/maxH params): the flexible frame clamped to them, as
     // SwiftUI and the other hosts do. A vertical scroll so capped (a composer's
