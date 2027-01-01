@@ -114,6 +114,10 @@ function keyValue(buf, [from, to]) {
   return [key, value];
 }
 
+// The pictures the patch being applied carries: [source, base64] pairs, or
+// null where nobody takes them (applyPatch's `pictures`).
+let patchPictures = null;
+
 function node(buf, [from, to]) {
   const r = makeReader(buf, from, to);
   const n = { k: "box" };
@@ -191,6 +195,12 @@ function node(buf, [from, to]) {
   }
   if (numeric !== undefined) n.v = numeric;
   if (!hasAxis && (n.k === "stack" || n.k === "scroll")) n.axis = "h";
+  if (patchPictures && n.params?.imageData !== undefined) {
+    const { imageData, ...params } = n.params;
+    patchPictures.push([n.src, imageData]);
+    if (Object.keys(params).length) n.params = params;
+    else delete n.params;
+  }
   return n;
 }
 
@@ -300,7 +310,12 @@ export const patchStats = { patches: 0, same: 0, layer: 0, other: 0 };
 // createDOMTreeRenderer's `layers`) can write to the node's element itself,
 // the visual transforms and the opacity, which then go into the retained
 // node in place and onto its element's style.
-export function applyPatch(retained, bytes, layers = null) {
+//
+// `pictures`, an array, takes the bytes of the pictures a guest's ImageIO
+// decoded (a node's "imageData", once, with the first node that shows one):
+// [source, base64] pairs, which then aren't in the tree.
+export function applyPatch(retained, bytes, layers = null, pictures = null) {
+  patchPictures = pictures;
   const r = makeReader(bytes);
   let root = retained;
   patchStats.patches += 1;

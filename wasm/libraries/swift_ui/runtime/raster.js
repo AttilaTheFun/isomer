@@ -50,19 +50,66 @@ function cssColor(r, g, b, a) {
 
 // Pictures handed over by `IsomerImages.register`: their `isomer-image://`
 // source -> a Blob's object URL, which every image path draws by (the browser
-// decodes it off the main thread).
+// decodes it off the main thread). The page's guests (hot_host.js) have
+// theirs here too: `owner` is the guest, none for the page's own, and
+// `picture` what was decoded before anything draws it, with the image caches
+// that took it (createRasterHost's).
 const registeredImages = new Map();
 
-export function registerImageBytes(source, bytes) {
+function setImage(source, bytes, owner) {
   const old = registeredImages.get(source);
-  if (old) URL.revokeObjectURL(old);
-  registeredImages.delete(source);
+  if (old) {
+    registeredImages.delete(source);
+    URL.revokeObjectURL(old.url);
+    for (const images of old.caches) images.delete(source);
+    old.picture?.close?.();
+  }
+  if (!bytes?.length) return null;
   // The Blob copies the bytes (they are a view of the wasm memory).
-  if (bytes && bytes.length) registeredImages.set(source, URL.createObjectURL(new Blob([bytes])));
+  const image = { url: URL.createObjectURL(new Blob([bytes])), owner, picture: null, caches: new Set() };
+  registeredImages.set(source, image);
+  return image;
+}
+
+/** The page's own picture: in the place of a guest's that took its name. */
+export function registerImageBytes(source, bytes) {
+  setImage(source, bytes, null);
+}
+
+/** Registers a guest's picture and decodes it, so that the first frame that
+ *  shows it draws it: `bitmap` for the renderers that draw on a canvas, else
+ *  for an `<img>`. Bytes the browser can't decode are left to whoever draws
+ *  them. A guest may be anybody's: it can name only a registered picture's
+ *  source, and none the page or another guest holds (false). */
+export function decodeImage(source, bytes, bitmap, owner) {
+  const held = registeredImages.get(source);
+  if (!source?.startsWith("isomer-image://") || (held && held.owner !== owner)) return false;
+  const image = setImage(source, bytes, owner);
+  return image ? decoded(source, image, bytes, bitmap) : false;
+}
+
+async function decoded(source, image, bytes, bitmap) {
+  try {
+    if (bitmap) {
+      const picture = await createImageBitmap(new Blob([bytes]));
+      if (registeredImages.get(source) === image) image.picture = picture;
+      else picture.close();
+    } else {
+      // Held, so that the browser keeps it decoded.
+      image.picture = new Image();
+      image.picture.src = image.url;
+      await image.picture.decode();
+    }
+  } catch { /* drawn as any other source, or not at all */ }
+}
+
+/** Forgets a guest's picture that no frame shows any more. */
+export function releaseImage(source, owner) {
+  if (registeredImages.get(source)?.owner === owner) setImage(source, null, owner);
 }
 
 export function resolveImageSource(src) {
-  return registeredImages.get(src) || src;
+  return registeredImages.get(src)?.url ?? src;
 }
 
 export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
@@ -74,6 +121,12 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
     if (!entry) {
       entry = { state: 0, width: 0, height: 0, bitmap: null };
       images.set(src, entry);
+      const image = registeredImages.get(src);
+      if (image?.owner) image.caches.add(images);
+      if (image?.picture?.close) {
+        const bitmap = image.picture;
+        return Object.assign(entry, { state: 1, width: bitmap.width, height: bitmap.height, bitmap });
+      }
       loadImage(src, isRemote, entry);
     }
     return entry;

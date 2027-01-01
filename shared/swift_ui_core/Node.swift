@@ -168,6 +168,10 @@ package final class RenderNode {
     /// `Image.renderingMode(.template)`: the colour hosts fill the image's
     /// shape with (param "template").
     var imageTint: Color?
+    /// The decoded picture an image shows (ImageIO's `CGImage`), which its
+    /// host forgets with the last reference: a body that makes one each time
+    /// keeps none, and its image is drawn for as long as this node is.
+    var imageHandle: AnyObject?
     /// An app's shape's size where a `.frame` fixes it: the size its
     /// `path(in:)` is asked in for the hosts (Shapes.swift's `unitPath`).
     var pathSize: CGSize?

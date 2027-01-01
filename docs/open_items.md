@@ -214,6 +214,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   button and form styles `~Sendable`), and some of Apple's are where
   Isomer's are not (`Text`, `Image`, the shapes): parity/superset.md and
   each module's missing list name them.
+- **A `CGImage` in a wasm guest drawn by Compose:** the guest's picture
+  rides its tree (`imageData`), which the browser and Apple's hosts take;
+  Android's component host doesn't yet. Apple's hosts don't take
+  "releaseImage" (a cache of 200 pictures there).
 - **ImageIO is not a strict subset yet** (it came before the rule): it
   declares `CGImage` (CoreGraphics' on Apple), CF typealiases of Swift
   types where Apple's are classes, and public underscored host hooks.

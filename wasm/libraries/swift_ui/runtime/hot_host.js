@@ -25,10 +25,13 @@ import { appFilesKey, openAppFiles } from "./runtime/file_system.js";
 import { playHaptic } from "./runtime/haptics.js";
 import { createMapSurface } from "./runtime/map_surface.js";
 import { browserNetworkHosts } from "./runtime/network.js";
+import { decodeImage, releaseImage } from "./runtime/raster.js";
 import { pageGround, setPageScheme } from "./runtime/render_style.js";
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+const bytesOfBase64 = (text) =>
+  Uint8Array.fromBase64 ? Uint8Array.fromBase64(text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** Foundation's networking (runtime/network.js) for a bundle on the full
  *  SwiftUI, whose HotBridge installs what is injected under `isomerHTTP` and
@@ -116,16 +119,65 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     });
   }
 
+  // A frame that shows a picture for the first time is drawn once that is
+  // decoded, as Apple's SwiftUI draws a `CGImage` in the frame that has it:
+  // no frame is without it, nor without the one it replaces. The frames after
+  // it wait behind it, for a second at most: then it is drawn as it is, and
+  // the picture when it is there. Every other frame is drawn as it comes.
+  const frames = [];
+  let framesReceived = 0;
+  const pictures = new Set(); // this guest's, for as long as it holds them
+  const released = []; // { source, frame }: forgotten once that frame is drawn
+  function receiveFrame(bytes) {
+    const added = [];
+    // Keep the driver tree on both paths. Shaker reads tree()
+    // for ui_tree, tap, type_text and swipe, including GPU projects.
+    retainedTree = applyPatch(retainedTree, bytes, frames.length ? null : renderer?.layers, added);
+    framesReceived += 1;
+    const frame = { bytes, tree: retainedTree, number: framesReceived, decoding: added.length > 0 };
+    if (!frame.decoding && !frames.length) return drawFrame(frame);
+    frames.push(frame);
+    if (!frame.decoding) return;
+    const ready = () => {
+      if (!frame.decoding) return;
+      clearTimeout(limit);
+      frame.decoding = false;
+      while (exports && frames.length && !frames[0].decoding) {
+        // What a frame drawn as it comes throws goes to the page's errors
+        // (out of its animation frame); so does this, and the rest is drawn.
+        try {
+          drawFrame(frames.shift());
+        } catch (error) {
+          (globalThis.reportError ?? console.error)(error);
+        }
+      }
+    };
+    const limit = setTimeout(ready, 1000);
+    Promise.all(added.map(([source, data]) => {
+      let bytes;
+      try { bytes = bytesOfBase64(data); } catch { return null; }
+      const decoding = decodeImage(source, bytes, !!surface, pictures);
+      if (decoding) pictures.add(source);
+      return decoding;
+    })).then(ready);
+  }
+  function drawFrame(frame) {
+    try {
+      if (surface) surface.bridge.applyPatch(frame.bytes);
+      else renderer.render(frame.tree);
+    } finally {
+      while (released.length && released[0].frame <= frame.number) forget(released.shift().source);
+    }
+  }
+  function forget(source) {
+    if (pictures.delete(source)) releaseImage(source, pictures);
+  }
+
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const imports = {
     iso_hot: {
       render_tree(ptr, len) {
-        const bytes = new Uint8Array(memory.buffer, ptr, len).slice();
-        // Keep the driver tree on both paths. Shaker reads tree()
-        // for ui_tree, tap, type_text and swipe, including GPU projects.
-        retainedTree = applyPatch(retainedTree, bytes, renderer?.layers);
-        if (surface) surface.bridge.applyPatch(bytes);
-        else renderer.render(retainedTree);
+        receiveFrame(new Uint8Array(memory.buffer, ptr, len).slice());
       },
       log(ptr, len) {
         const line = guestString(ptr, len);
@@ -147,6 +199,9 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
         else if (key === "openURL") { if (guestLink(value)) window.open(value, "_blank", "noopener"); }
         else if (key === "share" && navigator.share) navigator.share({ text: value }).catch(() => {});
         else if (key === "haptic") playHaptic(value);
+        // Nothing in the guest holds the picture: the frame it is gone from
+        // comes next (or has just come, and one more is waited for).
+        else if (key === "releaseImage") released.push({ source: value, frame: framesReceived + 1 });
         else if (key === "preferredColorScheme") {
           appScheme = value;
           showScheme();
@@ -311,6 +366,8 @@ export async function runHotBundle({ wasm, container, webGPUHost = null, depende
     exports = null;
     surface?.unmount();
     surface = null;
+    frames.length = released.length = 0;
+    for (const source of [...pictures]) forget(source);
     mapSurface.close();
     files.flush();
   }

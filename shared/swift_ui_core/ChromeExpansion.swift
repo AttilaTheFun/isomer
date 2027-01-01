@@ -26,6 +26,7 @@ func expandedDrawingRoot(_ source: RenderNode) -> RenderNode {
             still.imageCornerRadius = source.imageCornerRadius
             still.imageInterpolation = source.imageInterpolation
             still.imageTint = source.imageTint
+            still.imageHandle = source.imageHandle
             return carryingAttributes(from: source, to: still)
         }
         if let view = inlineControl(for: spec, tint: source.tint) {

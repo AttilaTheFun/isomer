@@ -33,6 +33,9 @@
 
 import IsomerSwiftUICore
 import IsomerSwiftUI
+#if canImport(ImageIO) && !canImport(Darwin)
+import ImageIO
+#endif
 #if canImport(IsomerNetworkHost)
 import IsomerNetworkHost
 #endif
@@ -164,8 +167,9 @@ struct HotHostBridge: HostBridge {
 
     // A decoded picture's bytes (ImageIO's CGImage, `Image(data:)`): this
     // bridge has no image channel, so they ride the tree to the host once.
+    // None (`IsomerImages.release`): the host may forget it.
     func registerImage(_ source: String, bytes: [UInt8]) {
-        guard !bytes.isEmpty else { return }
+        guard !bytes.isEmpty else { return releasePicture(source) }
         MainActor.assumeIsolated { Runtime.shared.inlineImages[source] = bytes }
     }
 
@@ -241,9 +245,39 @@ private func runTasksOnHost() {
     #endif
 }
 
+/// A picture nothing in the guest holds any more: the host forgets it once
+/// no frame it has still to draw shows it ("releaseImage").
+private func releasePicture(_ source: String) {
+    MainActor.assumeIsolated { _ = Runtime.shared.inlineImages.removeValue(forKey: source) }
+    #if os(WASI)
+    let key = Array("releaseImage".utf8), value = Array(source.utf8)
+    iso_hot_platform_command(key, Int32(key.count), value, Int32(value.count))
+    #endif
+}
+
+/// The pictures ImageIO decodes: named apart from every other guest's on the
+/// page or in the app, whose sources one host keeps together, and released
+/// as the last view that shows one goes.
+private func namePictures() {
+    #if os(WASI) && canImport(ImageIO)
+    guard _ImageIOHost.scope.isEmpty else { return }
+    _ImageIOHost.scope = String(UInt32.random(in: 1 ... .max), radix: 36) + "-"
+    _ImageIOHost.release = { source in
+        #if _runtime(_multithreaded)
+        // (The last reference may go on any thread.)
+        Task { @MainActor in releasePicture(source) }
+        #else
+        // A guest's one thread.
+        releasePicture(source)
+        #endif
+    }
+    #endif
+}
+
 @_cdecl("iso_hot_start")
 public func iso_hot_start(_ width: Double, _ height: Double) {
     runTasksOnHost()
+    namePictures()
     // A host entry point: the host calls it on the thread the main
     // executor drains, which is where views live.
     MainActor.assumeIsolated {
@@ -442,6 +476,7 @@ private func _inFeature<T>(_ handle: Int32, _ otherwise: T, _ body: (Runtime) ->
 @_cdecl("iso_hot_feature_start")
 public func iso_hot_feature_start(_ entry: Int32, _ width: Double, _ height: Double) -> Int32 {
     runTasksOnHost()
+    namePictures()
     return MainActor.assumeIsolated {
         guard entry > 0, let address = UnsafeRawPointer(bitPattern: Int(entry)) else { return 0 }
         #if canImport(IsomerNetworkHost)
