@@ -163,8 +163,7 @@ public struct ReleasePlan: Sendable {
             "\(shoot) --platform android --apps \(apps) --review \(parts)/proof-part-android"))
 
         // --- macOS (juicebox): one boot, an iPhone each for two lanes, the Mac's screen, Bazel.
-        // The second iPhone boots once the first is up, and the tests that drive the Mac's app are through: their taps have
-        // a minute to be answered in.
+        // The second iPhone boots once the first is up, beside the builds, and draws once they are through.
         let results = seen("linux", ".ci/platform-tests/apple"), pictures = seen("linux", parts), proofApps = seen("apple", apps)
         func booted(_ phone: Int) -> String {
             macOS(1200, #"bash -c '. tools/ci/hosted_simulator.sh; hosted_sim_start "isomer-\#(phone)" true && hosted_sim_end'"#, phone: phone)
@@ -195,12 +194,13 @@ public struct ReleasePlan: Sendable {
         func share(_ part: String, as name: String, phone: Int) -> String {
             macOS(3000, "\(shoot) --platform ios --part \(part) --apps \(proofApps) --review \(seen("linux", ".ci/proof-ios/\(name)"))", phone: phone)
         }
-        let first = tests ? "1/4" : "1/2", second = tests ? "2-4/4" : "2/2"
+        // The first iPhone has the tests too, a quarter of an hour: fewer stories, so that both end together.
+        let first = tests ? "1/8" : "1/2", second = tests ? "2-8/8" : "2/2"
         add(proof, Step("The iPhone's pictures, \(first)", lane: "The first iPhone", after: ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(first, as: "first", phone: 1)))
         add(proof, Step("A second iPhone started", lane: "The second iPhone",
-            after: [tests ? "The tests that drive the Mac's app" : "An iPhone started"], in: at("mac"), minutes: 25, booted(2)))
-        add(proof, Step("The iPhone's pictures, \(second)", lane: "The second iPhone", after: ["The proof's iPhone and Mac apps"],
+            after: ["An iPhone started"], in: at("mac"), minutes: 25, booted(2)))
+        add(proof, Step("The iPhone's pictures, \(second)", lane: "The second iPhone", after: quiet + ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(second, as: "second", phone: 2)))
         add(proof, Step("The iPhone's pictures together, and against SwiftUI's", lane: "Apple, on Linux",
             after: ["The iPhone's pictures, \(first)", "The iPhone's pictures, \(second)"], in: at("apple"), minutes: 15,
@@ -237,13 +237,16 @@ public struct ReleasePlan: Sendable {
         }
         let applePackages = seen("linux", ".ci/apple-packages"), simulatorApp = seen("linux", ".ci/simulator")
         add(apple, Step("The published Apple apps, by Xcode", lane: "Bazel in macOS",
-            after: ["macOS started", "The icons' tools"], in: at("mac"), minutes: 90,
+            after: ["macOS started", "The icons' tools"] + calm, in: at("mac"), minutes: 90,
             packed(applePackages, "--config=prod ${PUBLISHED_APPLE:?}") + "\n" + put(applePackages)))
         add(simulator, Step("The published iPhone app for the simulator", lane: "Bazel in macOS",
-            after: ["macOS started", "The icons' tools"], in: at("mac"), minutes: 90,
+            after: ["macOS started", "The icons' tools"] + calm, in: at("mac"), minutes: 90,
             packed(simulatorApp, "--compilation_mode=opt --ios_multi_cpus=sim_arm64 //isomer/apple/storybook_ios_application:storybook_ios_sim_application")
                 + "\n" + put(simulatorApp, #"--codesign "juicebox-ci run --root -- codesign" "#)))
-        // Some open windows, in front of the Mac's pictures: after them.
+        // Built beside the other builds: most of the time is Bazel's, reading the packages. Run, some open windows, in
+        // front of the Mac's pictures: after them.
+        add(tests, Step("The tests that need macOS, built", lane: "Bazel in macOS",
+            after: ["macOS started"] + calm, in: at("mac"), minutes: 90, macOS(5400, "tools/ci/container_build.sh mac-built")))
         add(tests, Step("Every test that needs macOS", lane: "Bazel in macOS",
             after: ["macOS started"] + after((proof, "The Mac's pictures"), (!proof, "The Mac's test stories")), in: at("mac"), minutes: 90,
             macOS(5400, "tools/ci/container_build.sh mac")))

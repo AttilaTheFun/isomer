@@ -85,7 +85,7 @@ struct ReleasePlanTests {
             let shares = plan.steps.compactMap { step in
                 step.command.firstMatch(of: #/--part (\S+) /#).map { (lane: step.lane, share: String($0.1)) }
             }
-            #expect(shares.map(\.share) == (plan.tests ? ["1/4", "2-4/4"] : ["1/2", "2/2"]), "\(name)")
+            #expect(shares.map(\.share) == (plan.tests ? ["1/8", "2-8/8"] : ["1/2", "2/2"]), "\(name)")
             #expect(Set(shares.map(\.lane)).count == 2)
         }
         for (_, plan) in Self.modes {
@@ -98,22 +98,24 @@ struct ReleasePlanTests {
     }
 
     /// Nothing heavy begins beside an iPhone's first start but what the lanes
-    /// wait for, no iPhone starts beside the tests of the Mac's app, and what
-    /// taps in an app begins once the builds beside it are through.
+    /// wait for, and what taps in an app, or pictures one beside that, begins
+    /// once the builds beside it are through.
     @Test func anIPhoneStartsInPeace() throws {
         for (name, plan) in Self.modes where plan.tests {
             let steps = plan.steps
-            for waiting in ["The Windows targets built on Linux, and run under Wine", "The Storybooks with Bazel 8.5.0", "The tests that drive the Mac's app"] {
-                guard let step = steps.first(where: { $0.name == waiting }) else { #expect(waiting.contains("8.5") && !plan.bazel8, "\(name)"); continue }
+            for waiting in ["The Windows targets built on Linux, and run under Wine", "The Storybooks with Bazel 8.5.0", "The tests that drive the Mac's app",
+                            "The tests that need macOS, built", "The published Apple apps, by Xcode", "A second iPhone started"] {
+                guard let step = steps.first(where: { $0.name == waiting }) else { #expect(waiting.contains("8.5") && !plan.bazel8 || !plan.proof, "\(name)"); continue }
                 #expect(step.after.contains("An iPhone started"), "\(name): \(waiting)")
             }
-            for tapping in ["The tests that drive the iPhone's app, and those hosted in it", "The tests that drive the Mac's app"] {
+            let second = steps.first { $0.lane == "The second iPhone" && $0.command.contains("--part") }
+            #expect((second != nil) == plan.proof)
+            for tapping in ["The tests that drive the iPhone's app, and those hosted in it", "The tests that drive the Mac's app"] + (second.map { [$0.name] } ?? []) {
                 let after = try #require(steps.first { $0.name == tapping }).after
                 for lane in ["Apple, on Linux", "Windows"] + (plan.bazel8 ? ["Bazel 8.5.0"] : []) {
                     #expect(after.contains { name in steps.contains { $0.name == name && $0.lane == lane && $0.command.contains("nice -n 10") } }, "\(name): \(tapping), \(lane)")
                 }
             }
-            #expect(steps.allSatisfy { $0.name != "A second iPhone started" || $0.after == ["The tests that drive the Mac's app"] })
         }
     }
 

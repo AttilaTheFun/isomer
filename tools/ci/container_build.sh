@@ -41,6 +41,7 @@
 #                                     # apps, in either order, the whole of it
 #   tools/ci/container_build.sh mac   # on a Mac: the tests that need macOS,
 #                                     # isomer's own and the examples'
+#                                     # (mac-built: built, not run)
 #   tools/ci/container_build.sh package <dir> <bazel build args>…
 #                                     # the build, then the targets' packages
 #                                     # (.ipa, a Mac app's .zip, the .apk, the
@@ -109,9 +110,11 @@ has() { [[ $platforms == *" $1 "* ]]; }
 
 # The tests that need macOS, which the container leaves out: isomer's own by
 # what they say they run on (target_compatible_with), the examples' as listed.
-if [ "$*" = mac ]; then
-    [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: mac runs on a Mac" >&2; exit 2; }
-    status=0
+# (mac-built: built only, so that they can run later, from the same Bazel.)
+if [ "$*" = mac ] || [ "$*" = mac-built ]; then
+    [ "$(uname -s)" = Darwin ] || { echo "container_build.sh: $* runs on a Mac" >&2; exit 2; }
+    of_tests=(test --test_output=errors)
+    [ "$*" = mac ] || of_tests=(build --build_tests_only)
     # No convenience links, nor any left here: the examples take the checkout
     # as a Swift package, and can't read one with bazel-* links in it.
     rm -f "$ROOT"/bazel-* "$ROOT"/examples/bazel-*
@@ -119,11 +122,11 @@ if [ "$*" = mac ]; then
     cd "$ROOT"
     tests="$(bazel query 'attr(target_compatible_with, "os:macos", tests(//...))')" || exit
     [ -n "$tests" ] || { echo "container_build.sh: no Mac tests found in isomer's module" >&2; exit 1; }
-    bazel test $links --test_output=errors $tests || status=1
+    bazel "${of_tests[@]}" $links $tests || exit
     tests="$(swift "$ROOT/tools/ci/check_example_tests.swift" --at mac)" || exit
     cd "$ROOT/examples"
-    bazel test $links --test_output=errors $tests || status=1
-    exit $status
+    bazel "${of_tests[@]}" $links $tests
+    exit
 fi
 echo "container_build.sh: the platforms here:$platforms"
 
