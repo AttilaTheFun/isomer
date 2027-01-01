@@ -11,7 +11,7 @@
 #if !os(WASI) && !os(Windows) && !(os(iOS) || os(tvOS) || os(watchOS) || os(visionOS))
 
 import Foundation
-import IsomerServing
+@_spi(IsomerLaunching) import IsomerServing
 import IsomerWire
 #if canImport(Darwin)
 import Darwin
@@ -253,7 +253,7 @@ public struct IsomerProcessConnection: IsomerConnection {
             let output = Pipe()
             process.standardInput = input
             process.standardOutput = output
-            try process.run()
+            try process.runHearingSignals()
             let channel = DescriptorChannel(
                 input: output.fileHandleForReading.fileDescriptor,
                 output: input.fileHandleForWriting.fileDescriptor

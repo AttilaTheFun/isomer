@@ -7,7 +7,7 @@
 import Foundation
 import IsomerHeadless
 import IsomerRemote
-import IsomerServing
+@_spi(IsomerLaunching) import IsomerServing
 import IsomerSwiftUI
 import IsomerWire
 import XCTest
@@ -24,6 +24,13 @@ final class RemoteTests: XCTestCase {
 
     override func tearDown() {
         for process in processes where process.isRunning { process.terminate() }
+        // Each hears it and ends: on Linux those that didn't stayed for ever.
+        let deadline = Date().addingTimeInterval(10)
+        for process in processes {
+            while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+            XCTAssertFalse(process.isRunning, "\(process.executableURL?.lastPathComponent ?? "") stayed after SIGTERM")
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
         processes = []
     }
 
@@ -39,7 +46,7 @@ final class RemoteTests: XCTestCase {
         process.standardError = output
         process.standardOutput = output
         process.standardInput = FileHandle.nullDevice
-        try process.run()
+        try process.runHearingSignals()
         processes.append(process)
         var text = ""
         let deadline = Date().addingTimeInterval(30)
@@ -511,7 +518,7 @@ final class RemoteTests: XCTestCase {
             "ISO_HEADLESS_HEIGHT": "6000",
             "ISO_STORYBOOK_STORY": "state.observableobject",
         ]) { $1 }
-        try dialling.run()
+        try dialling.runHearingSignals()
         processes.append(dialling)
         // Until it has attached: the hub answers "no app has attached" before.
         var app: HeadlessApp?

@@ -29,6 +29,10 @@ EXPECTED='Taps: 2' has "$isomer" wait "Taps: 2"
 EXPECTED='Headless' has "$isomer" info
 EXPECTED='"ok":true' has "$isomer" --json ls
 if "$isomer" tap "No such button" > /dev/null; then echo "a missing button didn't fail"; exit 1; fi
+# Stopped, the app ends (on Linux one that heard no SIGTERM stayed).
+app_pid="$(cat "$XDG_CONFIG_HOME/isomer/run/storybook.pid")"
 "$isomer" application stop storybook
+for _ in $(seq 100); do kill -0 "$app_pid" 2> /dev/null || break; sleep 0.1; done
+if kill -0 "$app_pid" 2> /dev/null; then kill -9 "$app_pid"; echo "the app stayed after application stop"; exit 1; fi
 "$isomer" application remove storybook
 echo "PASS: the iso CLI drove the Storybook"
