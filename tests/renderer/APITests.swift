@@ -2828,6 +2828,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkAroundWholeContent(mock)
     checkViewsOfSeveralGone(mock)
     checkFrameWork(mock)
+    checkToolbarViews(mock)
     checkRowsChosenByID(mock)
     checkComponentStyles()
     checkNamedTextOpacity()

@@ -51,6 +51,12 @@ for (const [name, node] of [
   check(`${name}: Enter and Space press it`, [key(button, "Enter").defaultPrevented, key(button, " ").defaultPrevented, events],
         [true, true, [["press", ""], ["press", ""]]]);
 }
+// A Toggle in the button style is a button that is in or not; another button
+// says nothing of it.
+for (const [toggle, expected] of [["1", "true"], ["0", "false"], [undefined, null]]) {
+  const button = await draw(box({ feedback: 1, params: { button: "bordered", ...(toggle && { buttonToggle: toggle }) } }));
+  check(`a button-style toggle's ${toggle}`, [read(button, "role"), read(button, "aria-pressed")], ["button", expected]);
+}
 {
   const button = await draw(box({ feedback: 1, params: { button: "plain" } }));
   check("a held key presses once", [key(button, "Enter", { repeat: true }).defaultPrevented, events], [true, []]);
@@ -66,6 +72,9 @@ for (const [name, node] of [
 {
   const button = await draw(box({ params: { button: "plain", disabled: "1" } }));
   check("a disabled one says so and is passed over", [read(button, "role"), read(button, "aria-disabled"), stop(button)], ["button", "true", -1]);
+  let stopped = false;
+  send(button, "click", { detail: 1, stopPropagation() { stopped = true; } });
+  check("a disabled button leaves the tap to its parent", [events, stopped], [[], false]);
 }
 {
   // A disclosure group's own row says whether it is open; its chevron is

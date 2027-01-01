@@ -134,11 +134,8 @@ final class NavigationState {
     /// `ToolbarItem(placement: .bottomBar)` contents declared by the visible
     /// screen; rendered as a bar under the content. Reset every build.
     var bottomBarItems: [any View] = []
-    /// A trailing navigation-bar button declared by the visible screen's
-    /// `.toolbar { … }`. Recomputed every build (reset before the content runs).
-    var trailingTitle: String?
-    var trailingAction: (() -> Void)?
-    /// Multi-item toolbar (`ToolbarItem(placement:)`): leading (.navigation /
+    /// The visible screen's toolbar items, made again every build (reset
+    /// before its content runs): leading (.navigation /
     /// .topBarLeading) and trailing (.primaryAction / .topBarTrailing)
     /// bar buttons, in declaration order. Recomputed every build.
     var leadingItems: [_BarItem] = []
@@ -519,8 +516,6 @@ extension NavigationStack: _PrimitiveView {
         // Content: top of the stack, or the root. Reset the toolbar items and
         // title mode first so they only stick if the visible screen declares
         // them.
-        nav.trailingTitle = nil
-        nav.trailingAction = nil
         nav.leadingItems = []
         nav.trailingItems = []
         nav.principalIndex = nil
@@ -711,11 +706,6 @@ extension NavigationStack: _PrimitiveView {
         // on Android) positioned at the top of this stack's frame, so it works
         // per-column inside a NavigationSplitView. The back button reports
         // through the host-view event channel.
-        // Fold the legacy single-trailing `.toolbar { Button }` form into the
-        // item lists so every consumer sees ONE model.
-        if let title = nav.trailingTitle, let action = nav.trailingAction {
-            nav.trailingItems.append(_BarItem(title: title, action: action))
-        }
         if let toggle = ctx.sidebarToggle, !Runtime.shared.sidebarToggleRemoved {
             let label = toggle.show ? "Show Sidebar" : "Hide Sidebar"
             let button = _BarItem(title: label, action: toggle.action,
@@ -912,8 +902,6 @@ extension NavigationStack {
         // What the content registers (its title, toolbar, search) starts
         // afresh, here and when a view around the stack is reused.
         Runtime.shared.registerFrameEffect {
-            nav.trailingTitle = nil
-            nav.trailingAction = nil
             nav.leadingItems = []
             nav.trailingItems = []
             nav.principalIndex = nil
@@ -944,9 +932,6 @@ extension NavigationStack {
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 
-        if let title = nav.trailingTitle, let action = nav.trailingAction {
-            nav.trailingItems.append(_BarItem(title: title, action: action))
-        }
         var params: [String: String] = [
             "title": nav.currentTitle,
                 "subtitle": nav.currentSubtitle,
@@ -2488,14 +2473,14 @@ extension View {
     }
 }
 
-/// `.toolbar { Button("Open") { … } }` — a trailing navigation-bar item. Mirrors
-/// SwiftUI's ViewBuilder `toolbar(content:)` overload (the same source compiles
-/// against real SwiftUI on Apple). We pull the first button's label text and
-/// tap action out of the toolbar content and hand them to the navigation bar,
-/// which renders a native trailing button.
+/// `.toolbar { … }`: its items place themselves in the navigation bar. Views
+/// without a `ToolbarItem` (SwiftUI's ViewBuilder `toolbar(content:)`) are an
+/// item each, where a `ToolbarItem` without a placement goes.
 struct _ToolbarView<Content: View> {
     let child: any View
     let content: Content
+    /// Whether the content is `ToolbarContent`, not views.
+    var itemsPlaceThemselves = false
 
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -2505,17 +2490,19 @@ extension _ToolbarView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var probe = ctx.descend("toolbaritem")
-        // Building the toolbar content registers any `ToolbarItem`s into the
-        // navigation state as a side effect (their nodes are placeholders).
-        let itemNode = buildNode(view: content, ctx: &probe)
-        // Legacy bare-button form (`.toolbar { Button }`): pull the first
-        // button's label + action as the single trailing item. ToolbarItems
-        // return tap-free placeholders, so the probe can't double-register.
-        if let action = firstTapAction(itemNode) {
-            let nav = ctx.navigation, title = firstText(itemNode) ?? "Open"
-            Runtime.shared.registerFrameEffect(chrome: true) {
-                nav?.trailingTitle = title
-                nav?.trailingAction = action
+        if itemsPlaceThemselves {
+            // Each registers itself with the navigation state as it is built
+            // (the nodes are placeholders).
+            _ = buildNode(view: content, ctx: &probe)
+        } else {
+            let several = _severalViews(content, probe) ?? _SeveralViews(views: [("", content)])
+            for (place, view) in several.once {
+                var sub = probe.descend(place)
+                _ = buildNode(view: view, ctx: &sub)
+            }
+            for (place, view) in several.views {
+                var sub = place.isEmpty ? probe : probe.descend(place)
+                _ = ToolbarItem { AnyView(view) }.makeNode(&sub)
             }
         }
         var sub = ctx.descend("toolbarchild")

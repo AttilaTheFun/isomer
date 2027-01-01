@@ -452,7 +452,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:" + HITS + "}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
-      ".iso-tap:not(.iso-own-press):active{background-color:rgba(120,120,128,0.18) !important}" +
+      ".iso-tap:not(.iso-own-press):not([data-disabled]):active{background-color:rgba(120,120,128,0.18) !important}" +
       ".iso-switch{appearance:none;-webkit-appearance:none;width:44px;height:26px;flex:none;" +
       "border-radius:13px;background:rgba(120,120,128,0.35);position:relative;outline:none;" +
       "cursor:pointer;transition:background 0.15s;border:none;margin:0}" +
@@ -925,6 +925,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     } else if (n.tap) {
       props["data-tap"] = n.tap; // exposed for headless smoke tests
       props.onClick = (e) => {
+        if (n.params?.disabled === "1") return; // The tap belongs to an enabled ancestor.
         e.stopPropagation();
         keyPressed = e.detail ? null : n.tap;
         sendEvent(n.tap, tapPlace(n, e));
@@ -962,6 +963,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const press = n.params || {};
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
+        // A Toggle in the button style: a button that says whether it is in.
+        if (press.buttonToggle !== undefined) props["aria-pressed"] = press.buttonToggle === "1" ? "true" : "false";
         if (press.role === "cancel") props["data-iso-cancel"] = "";
         if (press.press) props.className += " iso-own-press";
         if (press.disabled === "1") props["aria-disabled"] = "true";

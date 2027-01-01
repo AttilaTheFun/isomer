@@ -25,6 +25,7 @@ swift_binary(
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
+        "ToolbarViewsTests.swift",
         "WebPageTests.swift",
         "WireMessages.swift",
         # The Isomer module's WebView and WebPage, with what they stand on.

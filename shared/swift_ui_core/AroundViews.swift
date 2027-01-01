@@ -426,7 +426,7 @@ extension _PresentedDestinationView: _AroundViews {
 
 extension _ToolbarView: _AroundViews {
     var _oneView: any View { child }
-    func _around(_ view: any View, all: String) -> any View { _ToolbarView(child: view, content: content) }
+    func _around(_ view: any View, all: String) -> any View { _ToolbarView(child: view, content: content, itemsPlaceThemselves: itemsPlaceThemselves) }
 }
 
 extension _BackButtonHiddenView: _AroundViews {
