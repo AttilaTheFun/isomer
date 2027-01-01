@@ -1317,7 +1317,50 @@ private struct _AnyModifier: ViewModifier {
 
 private let _modifierContentDescriptor = _typeDescriptor(_ViewModifier_Content<_AnyModifier>.self)
 
-nonisolated(unsafe) private var _viewKindsByDescriptor: [UnsafeRawPointer: _ViewKind] = [:]
+/// Begins with the views almost every screen has: a window's, a stack's and a
+/// scroll view's content is asked what it stands for, and the casts that find
+/// it out scan every conformance for each of these types, a twentieth of
+/// what opening a screen took.
+nonisolated(unsafe) private var _viewKindsByDescriptor: [UnsafeRawPointer: _ViewKind] = {
+    var kinds: [UnsafeRawPointer: _ViewKind] = [:]
+    for (type, kind) in _knownViewKinds { if let descriptor = _typeDescriptor(type) { kinds[descriptor] = kind } }
+    return kinds
+}()
+
+/// What those views are, each answered by its own type, statically.
+private let _knownViewKinds: [(type: any View.Type, kind: _ViewKind)] = {
+    typealias Some = EmptyView
+    func known<P: _PrimitiveView & View>(_ type: P.Type) -> (type: any View.Type, kind: _ViewKind) {
+        var kind: _ViewKind = .primitive
+        if P._isReusableBuild { kind.insert(.reusable) }
+        if P._isAroundViews { kind.insert(.around) }
+        return (type, kind)
+    }
+    return [
+        known(_ModifiedView.self), known(_TaskModifier<Some>.self), known(_OnChangeView<Some, Int>.self),
+        known(_PresentationModifier<Some>.self), known(_ToolbarView<Some>.self), known(_NavigationTitleView.self),
+        known(NavigationStack<Some>.self), known(NavigationSplitView<Some, Some, Some>.self),
+        known(List<Some>.self), known(ScrollView<Some>.self), known(Section<Some>.self),
+        known(VStack<Some>.self), known(HStack<Some>.self), known(AnyView.self),
+        known(Text.self), known(Image.self), known(Button<Some>.self), known(Spacer.self), known(Color.self),
+    ]
+}()
+
+/// The kinds told above that the casts don't find (tests).
+package var _knownViewKindMismatches: [String] {
+    _knownViewKinds.compactMap { type, told in
+        var kind: _ViewKind = []
+        if let primitive = type as? any _PrimitiveView.Type {
+            kind.insert(.primitive)
+            if type is any _ReusableBuild.Type { kind.insert(.reusable) }
+            if type is any _AroundViews.Type { kind.insert(.around) }
+            if primitive._isReusableBuild != kind.contains(.reusable) { return "\(type)" }
+        }
+        if type is any _MultiView.Type { kind.insert(.multi) }
+        if type == _EnvironmentModifier.self { kind.insert(.environment) }
+        return kind == told ? nil : "\(type)"
+    }
+}
 
 /// Whether a view's `Body` is `Never` (it has no body of its own).
 private func _bodyIsNever<V: View>(_ view: V) -> Bool { V.Body.self == Never.self }

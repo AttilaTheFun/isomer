@@ -5347,6 +5347,7 @@ struct Main {
                "patches from frames' changes match whole passes (\(FlatTreeEncoder.totalIncrementalMismatches) of \(FlatTreeEncoder.totalIncrementalPasses) differ)")
         expect(FlatTreeEncoder.totalIncrementalPasses > 20, "frames were encoded from their changes (\(FlatTreeEncoder.totalIncrementalPasses))")
         print("frames encoded from their changes: \(FlatTreeEncoder.totalIncrementalPasses)")
+        expect(_knownViewKindMismatches.isEmpty, "view kinds told beforehand match the casts (\(_knownViewKindMismatches))")
         expect(_viewKindMismatches.isEmpty, "view kinds read from Body match the casts (\(_viewKindMismatches.prefix(5)))")
         expect(wireChecked.trees > 100 && wireChecked.patches > 10,
                "the encoder's trees and patches were checked against SwiftProtobuf's (\(wireChecked))")
