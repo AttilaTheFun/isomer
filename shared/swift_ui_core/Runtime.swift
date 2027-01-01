@@ -993,7 +993,13 @@ package final class Runtime {
     /// frame is drawn (`renderFrame`).
     var onChangeActions: [() -> Void] = []
     /// Inside `renderFrame`'s build passes.
-    var buildingFrame = false
+    var buildingFrame = false {
+        didSet { comparedEnvironments = nil }
+    }
+    /// The last two environments compared in the frame being built (Reuse.swift).
+    var comparedEnvironments: _ComparedEnvironments?
+    /// How many were compared, for tests.
+    package var environmentsCompared = 0
     /// The tree is being handed to the renderer, which builds a
     /// GeometryReader's content as it encodes it: an `.onChange` queued then
     /// runs after the hand-over, with the frame's other deferred actions.
@@ -1863,6 +1869,7 @@ package final class Runtime {
             let actions = onChangeActions
             onChangeActions = []
             for action in actions { action() }
+            comparedEnvironments = nil
             let changed = needsRender
             needsRender = wanted
             guard changed else { break }
