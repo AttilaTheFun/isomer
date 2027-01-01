@@ -4827,6 +4827,27 @@ func checkDatePickerStyle(_ previous: MockRenderer) {
     settle()
     expect(frame().shows("March 2026"), "the app's date shows its month")
 
+    // With the year's months open the arrows go year by year, to the nearest
+    // month there is to pick in where the same one isn't.
+    func press(_ name: String) -> Bool {
+        let button = flatNodes(frame().root) { param($0, "a11yLabel") == name }.first { $0.tap != nil && param($0, "disabled") != "1" }
+        if let button { frame().send(button.tap, ""); settle() }
+        return button != nil
+    }
+    pickedDate = at("2027-03-15T08:00")
+    show { DatePicker("Due", selection: binding, in: at("2026-06-10")...at("2028-02-20"), displayedComponents: .date).datePickerStyle(.graphical) }
+    tap("March 2027")
+    expect(press("Previous Year") && frame().shows("2026"), "a year that begins later has an arrow to it")
+    expect(!press("Previous Year"), "the year before it none")
+    tap("2026")
+    expect(frame().shows("June 2026"), "and shows its first month")
+    tap("June 2026")
+    expect(press("Next Year") && press("Next Year") && !press("Next Year"), "forwards as far as the range")
+    tap("2028")
+    expect(frame().shows("February 2028"), "to its last month")
+    expect(!press("Next Month") && press("Previous Month") && frame().shows("January 2028"), "the days' arrows go month by month")
+    pickedDate = at("2026-03-11T10:00")
+
     // The chosen day is on black, today on the tint: pale while another is chosen.
     func inks(today: String) -> [[Double]] {
         show { MonthCalendar(day: "2026-03-11", first: nil, last: nil, today: today, tint: Color(red: 1, green: 0, blue: 0), pick: { _ in }) }

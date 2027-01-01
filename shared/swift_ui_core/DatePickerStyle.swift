@@ -223,16 +223,25 @@ package struct MonthCalendar: View {
         month.year > 0 && month.year < 10_000 && last.map { month.day(1) <= $0 } != false && first.map { month.day(month.length) >= $0 } != false
     }
 
+    /// The month an arrow turns to, if there is one to pick in: the next, or
+    /// with the year's months open the same one of the next year, or the
+    /// nearest to it in that year.
+    private func turned(from month: CalendarMonth, by step: Int) -> CalendarMonth? {
+        let next = month.stepped(by: choosing ? 12 * step : step)
+        if offers(next) || !choosing { return offers(next) ? next : nil }
+        return (1..<12).lazy.flatMap { [next.stepped(by: -$0), next.stepped(by: $0)] }.first { $0.year == next.year && offers($0) }
+    }
+
     /// An arrow 46 points wide, or the last of them, which ends at its edge.
-    private func turn(_ symbol: String, _ name: String, to month: CalendarMonth, last: Bool) -> some View {
-        Button { turned = (day, month) } label: {
-            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundColor(offers(month) ? tint : .secondary.opacity(0.5))
+    private func turn(_ symbol: String, _ name: String, to month: CalendarMonth?, last: Bool) -> some View {
+        Button { if let month { turned = (day, month) } } label: {
+            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundColor(month != nil ? tint : .secondary.opacity(0.5))
                 .frame(width: 28, height: 44)
                 .padding(.leading, 9).padding(.trailing, last ? 0 : 9)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        ._switchedOff(!offers(month))
+        ._switchedOff(month == nil)
         .accessibilityLabel(name)
     }
 
@@ -253,8 +262,8 @@ package struct MonthCalendar: View {
                     .accessibilityLabel("Month")
                     .accessibilityValue(month.title)
                     Spacer(minLength: 0)
-                    turn("chevron.left", choosing ? "Previous Year" : "Previous Month", to: month.stepped(by: choosing ? -12 : -1), last: false)
-                    turn("chevron.right", choosing ? "Next Year" : "Next Month", to: month.stepped(by: choosing ? 12 : 1), last: true)
+                    turn("chevron.left", choosing ? "Previous Year" : "Previous Month", to: turned(from: month, by: -1), last: false)
+                    turn("chevron.right", choosing ? "Next Year" : "Next Month", to: turned(from: month, by: 1), last: true)
                 }
                 .padding(.leading, 12)
                 .padding(.top, 12)
