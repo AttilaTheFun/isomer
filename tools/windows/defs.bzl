@@ -114,6 +114,9 @@ def _swift_windows_sdk_impl(rctx):
     # drop, for each architecture; the module's directory holds the compiled
     # module alone, so nothing rebuilds the interface (and its cross-import
     # overlays aren't loaded). The BUILD's :testing adds the import libraries.
+    # The same bytes on every machine, or nothing built for Windows would be
+    # another's cache hit (the module is among every compile's inputs): what it
+    # was compiled from recorded by hash, not by time, and by paths in here.
     testing = [
         entry
         for entry in rctx.path("swift-windows-sdk/Windows.platform/Developer/Library").readdir()
@@ -121,11 +124,11 @@ def _swift_windows_sdk_impl(rctx):
     ]
     if not testing:
         fail("The Windows Swift SDK has no Library/Testing-*: Swift Testing can't be built for Windows.")
-    include = rctx.path(kits)
-    cpath = ":".join([str(include.get_child(area)) for area in ["ucrt", "um", "shared"]] + [str(rctx.path(msvc_include))])
+    # /proc/self/cwd: the compiler records MSVC's folder absolute.
+    cpath = ":".join(["/proc/self/cwd/" + folder for folder in [kits + "ucrt", kits + "um", kits + "shared", msvc_include.rstrip("/")]])
     for cpu in ["aarch64", "x86_64"]:
         triple = cpu + "-unknown-windows-msvc"
-        interface = testing[0].get_child("usr", "lib", "swift", "windows", "Testing.swiftmodule", triple + ".swiftinterface")
+        interface = "swift-windows-sdk/Windows.platform/Developer/Library/{}/usr/lib/swift/windows/Testing.swiftmodule/{}.swiftinterface".format(testing[0].basename, triple)
         output = "testing/usr/lib/swift/windows/Testing.swiftmodule/" + triple + ".swiftmodule"
         rctx.file(output, "", executable = False)
         result = rctx.execute([
@@ -133,19 +136,20 @@ def _swift_windows_sdk_impl(rctx):
             "-frontend",
             "-compile-module-from-interface",
             interface,
+            "-serialize-module-interface-dependency-hashes",
             "-module-name",
             "Testing",
             "-o",
-            rctx.path(output),
+            output,
             "-target",
             triple,
             "-disable-objc-interop",
             "-sdk",
-            rctx.path(sdk),
+            sdk,
             "-resource-dir",
-            rctx.path("resource"),
+            "resource",
             "-module-cache-path",
-            rctx.path("testing-module-cache"),
+            "testing-module-cache",
             "-Xcc",
             "-Xclang",
             "-Xcc",

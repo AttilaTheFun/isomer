@@ -202,7 +202,10 @@ struct NodeView: View, Equatable {
         case .spacer:
             Spacer(minLength: node.min.map { CGFloat($0) } ?? 0)
         case .divider:
-            Divider()
+            // Upright in a row, as the guest's layout says. The system's takes
+            // the direction of the stack right around it, and a divider's
+            // modifiers are boxes here, where it would lie flat.
+            if node.growH { HStack(spacing: 0) { Divider() } } else { Divider() }
         case .scroll:
             if nodeParam("list") == "1", node.axis != .horizontal {
                 // A `List` renders as the REAL thing: native separators,
@@ -334,7 +337,7 @@ struct NodeView: View, Equatable {
             let glassLayer = pnode.children.first { layer(of: $0) == "background" && Self.glass(of: $0) != nil }
             let backgrounds = pnode.children.filter { layer(of: $0) == "background" && $0 !== glassLayer }
             let overlays = pnode.children.filter { layer(of: $0) == "overlay" }
-            ZStack(alignment: alignment) {
+            Box(alignment: alignment) {
                 ForEach(keyedNodes(content)) { child in NodeView(pnode: child.node, send: send) }
             }
             .modifier(OverMaterial(material: overMaterial(backgrounds)))
@@ -393,7 +396,7 @@ struct NodeView: View, Equatable {
                     .onChange(of: inScroll ? .zero : proxy.frame(in: .global).origin) { _ in reportGeometry(geo, proxy) }
             }
         } else {
-            ZStack(alignment: alignment) { childViews }
+            Box(alignment: alignment) { childViews }
         }
     }
 
@@ -888,6 +891,108 @@ struct NodeView: View, Equatable {
         case .start: return .top
         case .end: return .bottom
         default: return .center
+        }
+    }
+}
+
+/// The box round a view that a modifier is here: a ZStack of it that offers
+/// it what the box is offered, as SwiftUI's own modifiers do. A ZStack
+/// measures its view and then offers it the size it took. With a divider's
+/// third of a point in a row on the iPhone, a view takes a hair more than its
+/// offer, a text then rounds that up to a pixel, and every ZStack round a page
+/// made what is in it one pixel wider.
+private struct Box<Content: View>: View {
+    let alignment: Alignment
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *) {
+            BoxLayout(stack: ZStackLayout(alignment: alignment)) { content }
+        } else {
+            ZStack(alignment: alignment) { content }
+        }
+    }
+}
+
+@available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
+private struct BoxLayout<Stack: Layout>: Layout {
+    let stack: Stack
+
+    func makeCache(subviews: Subviews) -> Stack.Cache { stack.makeCache(subviews: subviews) }
+
+    func updateCache(_ cache: inout Stack.Cache, subviews: Subviews) { stack.updateCache(&cache, subviews: subviews) }
+
+    func spacing(subviews: Subviews, cache: inout Stack.Cache) -> ViewSpacing { stack.spacing(subviews: subviews, cache: &cache) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Stack.Cache) -> CGSize {
+        stack.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Stack.Cache) {
+        if subviews.count == 1 {
+            subviews[0].place(at: bounds.origin, proposal: proposal)
+        } else {
+            stack.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+        }
+    }
+
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Stack.Cache
+    ) -> CGFloat? {
+        stack.explicitAlignment(of: guide, in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Stack.Cache
+    ) -> CGFloat? {
+        stack.explicitAlignment(of: guide, in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    }
+}
+
+/// As large as it is offered, round a view that is greedy for what is in it:
+/// `.frame(maxWidth: .infinity)`, but with the view offered what this is. The
+/// system's frame offers its view the size it took itself, as a ZStack does
+/// (see `Box`), and the app has no frame here.
+private struct Filling: ViewModifier {
+    let width: Bool
+    let height: Bool
+    let alignment: Alignment
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *) {
+            FillingLayout(width: width, height: height, alignment: alignment) { content }
+        } else {
+            content.frame(maxWidth: width ? .infinity : nil, maxHeight: height ? .infinity : nil, alignment: alignment)
+        }
+    }
+}
+
+@available(iOS 16.0, macOS 13.0, tvOS 16.0, watchOS 9.0, *)
+private struct FillingLayout: Layout {
+    let width: Bool
+    let height: Bool
+    let alignment: Alignment
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var size = CGSize.zero
+        for view in subviews {
+            let own = view.sizeThatFits(proposal)
+            size = CGSize(width: max(size.width, own.width), height: max(size.height, own.height))
+        }
+        if width, let offered = proposal.width { size.width = max(size.width, offered) }
+        if height, let offered = proposal.height { size.height = max(size.height, offered) }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let x: CGFloat = alignment.horizontal == .leading ? 0 : alignment.horizontal == .trailing ? bounds.width : bounds.width / 2
+        let y: CGFloat = alignment.vertical == .top ? 0 : alignment.vertical == .bottom ? bounds.height : bounds.height / 2
+        for view in subviews {
+            let size = view.dimensions(in: proposal)
+            // The difference first: nothing at all where the view is as large
+            // as this. A last digit lost moves a text that is centred between
+            // two pixels to the other one.
+            view.place(at: CGPoint(x: bounds.minX + (x - size[alignment.horizontal]), y: bounds.minY + (y - size[alignment.vertical])), proposal: proposal)
         }
     }
 }
@@ -3395,18 +3500,24 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
             // greedy content (a transcript's rows, a composer) is the lesser
             // of 720 and what it is offered, as in SwiftUI, not the whole
             // width (an iPhone held sideways lost its chat column's cap).
-            if maxW != nil {
-                view = AnyView(view.frame(minWidth: minW, maxWidth: maxW, alignment: frameAlignment))
-            } else if node.expandW || node.growW && !isDivider {
-                view = AnyView(view.frame(minWidth: minW, maxWidth: .infinity, alignment: frameAlignment))
-            } else if minW != nil {
+            let fillsWidth = maxW == nil && (node.expandW || node.growW && !isDivider)
+            let fillsHeight = maxH == nil && (node.expandH || node.growH && !isDivider)
+            // Greedy by nature or for what is in it (a page, a stack): no
+            // frame of the app's, which is a box's.
+            let framed = node.kind == .box
+            let passesWidth = fillsWidth && !(framed && node.expandW) && minW == nil
+            let passesHeight = fillsHeight && !(framed && node.expandH) && minH == nil
+            if passesWidth || passesHeight {
+                view = AnyView(view.modifier(Filling(width: passesWidth, height: passesHeight, alignment: frameAlignment)))
+            }
+            if maxW != nil || fillsWidth && !passesWidth {
+                view = AnyView(view.frame(minWidth: minW, maxWidth: maxW ?? .infinity, alignment: frameAlignment))
+            } else if !passesWidth, minW != nil {
                 view = AnyView(view.frame(minWidth: minW, alignment: frameAlignment))
             }
-            if maxH != nil {
-                view = AnyView(view.frame(minHeight: minH, maxHeight: maxH, alignment: frameAlignment))
-            } else if node.expandH || node.growH && !isDivider {
-                view = AnyView(view.frame(minHeight: minH, maxHeight: .infinity, alignment: frameAlignment))
-            } else if minH != nil {
+            if maxH != nil || fillsHeight && !passesHeight {
+                view = AnyView(view.frame(minHeight: minH, maxHeight: maxH ?? .infinity, alignment: frameAlignment))
+            } else if !passesHeight, minH != nil {
                 view = AnyView(view.frame(minHeight: minH, alignment: frameAlignment))
             }
         }
