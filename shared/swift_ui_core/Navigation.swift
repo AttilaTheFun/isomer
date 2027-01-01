@@ -544,9 +544,9 @@ extension NavigationStack: _PrimitiveView {
         sub.env.opacity *= transT
         var contentNode: RenderNode
         if let top = nav.stack.last {
-            contentNode = buildNode(view: top.makeView(), ctx: &sub)
+            contentNode = buildColumn(of: top.makeView(), ctx: &sub)
         } else {
-            contentNode = buildNode(view: content, ctx: &sub)
+            contentNode = buildColumn(of: content, ctx: &sub)
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 
@@ -938,9 +938,9 @@ extension NavigationStack {
         if keepsLevels {
             contentNode = _topNavigationLevel(nav: nav, sub: &sub, aboveChanged: aboveChanged)
         } else if let top = nav.stack.last {
-            contentNode = buildNode(view: top.makeView(), ctx: &sub)
+            contentNode = buildColumn(of: top.makeView(), ctx: &sub)
         } else {
-            contentNode = buildNode(view: content, ctx: &sub)
+            contentNode = buildColumn(of: content, ctx: &sub)
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 

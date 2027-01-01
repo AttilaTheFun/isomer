@@ -253,7 +253,7 @@ extension Runtime {
         // around the stack (whose body may be built again while this level
         // is taken as kept).
         var sub = ctx
-        let node = _trackingObservation(at: path) { buildNode(view: view, ctx: &sub) }
+        let node = _trackingObservation(at: path) { buildColumn(of: view, ctx: &sub) }
         ctx = sub
         if hidden {
             hiddenNavigationLevelDepth -= 1

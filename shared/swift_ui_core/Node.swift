@@ -1489,6 +1489,24 @@ func appendChildrenByKind(
     result.append(buildNode(view: view, ctx: &ctx))
 }
 
+/// What a scroll view, a window, a sheet or a navigation stack shows: one
+/// view as it is, and several one below the other, as a `VStack` has them
+/// (measured on iOS 27.2; a sideways scroll view's too).
+@MainActor
+func buildColumn(of view: any View, ctx: inout BuildContext) -> RenderNode {
+    let parts = buildChildren(of: view, ctx: &ctx)
+    if parts.count == 1 { return parts[0] }
+    let column = RenderNode(kind: .stack(.vertical))
+    column.children = parts
+    for part in parts {
+        if case .spacer = part.kind {
+            part.pinRebuildSite()
+            part.spacerAxis = .vertical
+        }
+    }
+    return column
+}
+
 /// A multi-view outside a stack container (e.g. an `if` at the top of a
 /// body). Zero children render as nothing; one renders direct; several
 /// overlap like an implicit ZStack.

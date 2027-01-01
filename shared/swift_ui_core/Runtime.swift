@@ -1563,7 +1563,7 @@ package final class Runtime {
         stateReadStack.append([])
         let rootView = makeRootView()
         noteStateReads(path: "app", stateReadStack.removeLast())
-        let root = buildNode(view: rootView, ctx: &ctx)
+        let root = buildColumn(of: rootView, ctx: &ctx)
         recordingStateOwners = false
         // The views it no longer reached lose their state (State.swift).
         dropStateOfViewsGone()
