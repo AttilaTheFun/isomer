@@ -134,6 +134,7 @@ struct LevelDetail: View {
 
 @MainActor
 func checkNavigationLevels(_ mock: MockRenderer) {
+    checkStandaloneLinks(mock)
     checkLevelKeptAcrossPop()
     checkLevelChromeHidden()
     checkLevelAppearances()
@@ -747,4 +748,71 @@ func checkLevelDeepStackOnCompose() {
     }
     expect(keptBack == [true, false, false, false, false, false],
            "compose: popping back, level 5 comes back as kept, 4–0 are built (\(keptBack))")
+}
+
+/// A link outside a row takes a button style. The guest remains the
+/// stack's owner, for a destination written here and for a pushed value.
+@MainActor
+private func checkStandaloneLinks(_ mock: MockRenderer) {
+    struct Status: ButtonStyle {
+        @Environment(\.isEnabled) private var enabled
+        func makeBody(configuration: Configuration) -> some View {
+            VStack {
+                configuration.label
+                Text(enabled ? (configuration.isPressed ? "Pressed" : "Released") : "Unavailable")
+            }
+        }
+    }
+    let runtime = Runtime.shared
+    runtime.installRootView {
+        NavigationStack {
+            VStack {
+                NavigationLink("Live", value: 1).buttonStyle(Status())
+                NavigationLink("Disabled", value: 2).buttonStyle(Status()).disabled(true)
+                NavigationLink("Absent", value: Optional<Int>.none).buttonStyle(Status())
+                NavigationLink("Plain", value: 3).buttonStyle(.plain)
+                NavigationLink("Default", value: 4)
+                NavigationLink("In place") { Text("Inline") }.buttonStyle(Status())
+            }
+            .navigationDestination(for: Int.self) { Text("Detail \($0)") }
+        }
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    var frame = HostFrame(mock.lastTree!)
+    func control(_ title: String) -> IsoFlat_Node? {
+        flatNodes(frame.root) { ($0.tap != nil || param($0, "pressable") == "1") && findText($0, title) }.last
+    }
+    func rebuild() {
+        settleLevels()
+        frame = HostFrame(mock.lastTree!)
+    }
+    func down(_ title: String, _ value: String) {
+        let press = control(title).flatMap { param($0, "press") }
+        expect(frame.send(press, value), "press is routed for \(title)")
+        rebuild()
+    }
+    expect(control("Default").flatMap { param($0, "button") } == "automatic", "a standalone link is a control")
+    expect(control("Plain").flatMap { param($0, "button") } == "plain", "a plain link keeps its style")
+    expect(countFlatTexts(frame.root, "Released") == 2, "two available links use the app's style")
+    expect(countFlatTexts(frame.root, "Unavailable") == 2, "disabled and missing values reach the style")
+    for label in ["Disabled", "Absent"] {
+        let node = control(label)
+        expect(node.flatMap { param($0, "disabled") } == "1", "the host disables \(label)")
+        _ = frame.send(node?.tap)
+        rebuild()
+        expect(frame.shows("Live") && !frame.shows("Detail 2"), "no navigation for \(label)")
+    }
+    for (title, destination) in [("Live", "Detail 1"), ("In place", "Inline")] {
+        down(title, "1")
+        expect(control(title).map { findText($0, "Pressed") } == true, "a press reaches \(title)")
+        expect(countFlatTexts(frame.root, "Pressed") == 1 && !frame.shows(destination), "a press alone never pushes")
+        down(title, "0")
+        expect(countFlatTexts(frame.root, "Pressed") == 0 && frame.shows("Live"), "cancelling keeps the current page")
+        expect(frame.tap(title), "tap \(title)")
+        rebuild()
+        expect(frame.shows(destination), "the stack opens \(destination)")
+        expect(frame.send(frame.hostViews("navstack").first?.edit, "back"), "the stack can pop")
+        rebuild()
+        expect(frame.shows(title) && !frame.shows(destination), "the link returns")
+    }
 }
