@@ -141,13 +141,20 @@ export function layerTransform(n) {
   return out;
 }
 
+// Whether `n` is cut to a circle where a corner radius would leave a capsule:
+// `.clipShape(Circle())` (the "clipShape" param beside the radius), the largest
+// circle in the middle of it. In a square of a known size the radius is one.
+function clipsToCircle(n) {
+  return !!n.radius && !!n.params && n.params.clipShape === "circle" && !(n.width != null && n.width === n.height);
+}
+
 // The one view in `n`, where it is an opaque filled box as large as `n` and
 // drawn where it lies: what `n` casts a shadow of is then that box. (Known
 // difference: SwiftUI also shades what sticks out of a card that doesn't
 // clip, a badge moved past its edge; a box's shadow is the box's alone.)
 function filledChild(n) {
   const c = n.ch && n.ch.length === 1 && !n.padding && n.width == null && n.height == null ? n.ch[0] : null;
-  if (!c || c.k !== "box" || !c.bg || c.bg[3] !== 1 || c.opacity != null || layerTransform(c)) return null;
+  if (!c || c.k !== "box" || !c.bg || c.bg[3] !== 1 || c.opacity != null || layerTransform(c) || clipsToCircle(c)) return null;
   return c;
 }
 
@@ -181,6 +188,7 @@ export function baseStyle(n, ctx) {
   // without overflow:hidden an oversized child (a fill image) pokes past
   // the rounded corners and the frame itself.
   if (n.radius) { s.borderRadius = n.radius; s.overflow = "hidden"; }
+  if (clipsToCircle(n)) { delete s.borderRadius; s.clipPath = "circle(closest-side)"; }
   if (n.opacity != null) s.opacity = n.opacity;
   if (n.shadow) {
     // On a view with a fill, or round one alone (a card: its `.shadow` is a

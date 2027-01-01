@@ -65,5 +65,39 @@ for (const [name, tree] of Object.entries({
   check("a square ring's arc", [box.localName, square], ["svg", null]);
 }
 
+// `.clipShape(Circle())`: the param beside the radius cuts a circle where the
+// radius alone would leave a capsule, and a view that had one loses it.
+const clip = (shape, more = {}) => ({ k: "box", radius: 9999, params: { a11yId: "circle", ...(shape ? { clipShape: shape } : {}) },
+  ch: [{ k: "box", bg: red, growW: true, growH: true }], ...more });
+const cut = (box) => [box.style.borderRadius, box.style.clipPath, box.style.overflow];
+const capsule = [9999, undefined, "hidden"], round = [undefined, "circle(closest-side)", "hidden"];
+for (const [name, tree, expected] of [
+  ["a square's", clip("circle", { width: 88, height: 88 }), capsule],
+  ["a wide one's", clip("circle", { width: 100, height: 64 }), round],
+  ["one's of no known size", clip("circle"), round],
+  ["a capsule's", clip(null, { width: 100, height: 64 }), capsule],
+  ["an unknown shape's", clip("star", { width: 100, height: 64 }), capsule],
+]) check(`${name} clip`, cut((await drawn(tree)).box).map((v) => (v === "9999px" ? 9999 : v)), expected);
+{
+  const shadow = { color: [0, 0, 0, 0.3], radius: 4, x: 0, y: 2 };
+  const shaded = (shape) => ({ k: "box", shadow, params: { a11yId: "circle" }, ch: [{ ...clip(shape, { bg: red, width: 100, height: 64 }), params: shape ? { clipShape: shape } : {} }] });
+  const casts = ({ style }) => [!!style.boxShadow, !!style.filter];
+  check("a circle's shadow is of what is drawn, a capsule's of its box",
+    [casts((await drawn(shaded("circle"))).box), casts((await drawn(shaded(null))).box)], [[false, true], [true, false]]);
+}
+{
+  const container = body.appendChild(new FakeNode("div"));
+  const renderer = createDOMTreeRenderer({ container, sendEvent: () => {} });
+  const seen = [];
+  for (const shape of ["circle", null, "circle"]) {
+    renderer.render({ k: "stack", axis: "v", ch: [clip(shape, { width: 100, height: 64 })] });
+    await committed();
+    const box = container.all().find((element) => element.attributes["data-testid"] === "circle");
+    seen.push([box, box.style.clipPath || "", !!box.style.borderRadius]);
+  }
+  check("circle, capsule, circle on one element", [seen.map(([, ...rest]) => rest), seen.every(([box]) => box === seen[0][0])],
+    [[["circle(closest-side)", false], ["", true], ["circle(closest-side)", false]], true]);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

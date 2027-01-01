@@ -699,7 +699,7 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
         if (ratio > 0) m = m.aspectRatio(ratio.toFloat(), matchHeightConstraintsFirst = n.params.str("aspectMode") == "fill")
     }
     val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
-    val shape = if (radius > 0) RoundedCornerShape(radius.dp) else RoundedCornerShape(0.dp)
+    val shape = if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(radius.dp)
     // The shadow of what is drawn: a transparent box casts none (its
     // silhouette would read as a grey panel).
     if (n.shadowRadius != null) castingShape(node)?.let { (cast, opacity) -> m = m.castShadow(n, cast, opacity) }
@@ -774,7 +774,7 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
     var at = node
     repeat(8) {
         val n = at.attrs
-        val rounded = RoundedCornerShape(n.radius.orElse(0.0).dp)
+        val rounded = if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(n.radius.orElse(0.0).dp)
         val moved = at !== node && (n.hasTransform() || n.hasOpacity())
         if (moved) return null
         if (n.gradient.isNotEmpty() || n.bg != null || n.fill != null) {
@@ -802,6 +802,11 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
     }
     return null
 }
+
+/** `.clipShape(Circle())` (the "clipShape" param beside the radius): cut to
+ *  the largest circle in the middle of it, where the radius alone would leave
+ *  a capsule in a frame that isn't square. */
+private fun clipsToCircle(n: NodeAttrs): Boolean = n.radius.orElse(0.0) > 0 && n.params.str("clipShape") == "circle"
 
 /** A picture that keeps its proportions, in the middle of the frame it may
  *  not fill; nothing until it has loaded. */
