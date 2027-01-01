@@ -9,3 +9,6 @@ struct FieldHostTests {
 
 /// A joined text's sizes on the Mac (JoinedTextChecks.swift).
 @Test @MainActor func joinedTextSizes() throws { try checkJoinedTextSizes() }
+
+/// Dividers in a row on the Mac (DividerChecks.swift).
+@Test @MainActor func dividersInARow() throws { try checkDividersInARow() }

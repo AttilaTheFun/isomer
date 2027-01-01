@@ -14,11 +14,14 @@
 # Apple's own app answers either way: an invisible GeometryReader behind its
 # views, or two more lines of code above them, moves its Reset button and most
 # of its symbols to where Isomer has them. A changed page may flip one.
+#
+# A divider's third of a point: a row of them takes a hair more than it is
+# offered, and a text above it then rounds that up to a pixel. Apple's own app
+# draws that page 1087 or 1088 pixels wide, by how it was opened and by an
+# invisible layout around it.
 
+layout.dividers 1700 a tie, as above: the page is a pixel wider
 images.symbols 4400 half-pixel ties: some symbols sit a third of a point low
-navigation.links 600 the word "Earth" sits a third of a point off
 state.appstorage 2000 a half-pixel tie: the Reset button sits a third of a point high
-shapes.materials.dark 3800 the text on a material is up to 10 levels off
-shapes.gradients 20 single pixels, up to 7 levels off
 images.async 280000 Apple's AsyncImage never loads the story's data: address
 stories 9000 Apple's app has a gear button in its toolbar
