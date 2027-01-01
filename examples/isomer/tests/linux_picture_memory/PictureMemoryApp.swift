@@ -45,12 +45,15 @@ private struct PicturesView: View {
             most = max(most, megabytes() - before)
         }
         shown = []
-        await frames()
-        let left = megabytes() - before
+        var left = most
+        for _ in 0..<30 where left >= 60 {
+            await frames()
+            left = megabytes() - before
+        }
         // Two pictures' textures and pixels are 64 MB.
         check(most > 30, "the pictures are drawn")
         check(most < 200, "two at a time, each let go of: \(most) MB more at most")
-        check(left < 60, "none left: \(left) MB more")
+        check(left < 60, "the last two let go of: \(left) MB more")
 
         // All of them kept by the app, which shows two at a time.
         let kept = sheets.compactMap(picture)

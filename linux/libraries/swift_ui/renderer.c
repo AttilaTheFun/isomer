@@ -768,7 +768,10 @@ static void writePNG(FILE* f, const unsigned char* rgba, int w, int h) {
   free(rows);
 }
 
+static void giveBackLargeRaster(void);
+
 void iso_end_frame(void) {
+  giveBackLargeRaster();
   // Debug capture (off unless ISO_SHOT names a path): dump the just-rendered
   // back buffer as a binary PPM, overwriting each frame so the file always
   // holds the latest frame. Used to verify the GL MetalRenderer where the
@@ -1876,10 +1879,17 @@ void iso_forget_image(const char *source, int source_len) {
 static unsigned char *g_rasterBuf = NULL;
 static size_t g_rasterCap = 0;
 
+// A large picture's room goes back with the frame it was handed over for.
+static void giveBackLargeRaster(void) {
+  if (g_rasterCap <= (4 << 20)) return;
+  free(g_rasterBuf);
+  g_rasterBuf = NULL;
+  g_rasterCap = 0;
+}
+
 static unsigned char *rasterAlloc(int w, int h) {
   size_t need = 8 + (size_t)w * h * 4;
-  // (A large picture's room goes back with the next small raster.)
-  if (need > g_rasterCap || (g_rasterCap > (16 << 20) && need < g_rasterCap / 4)) {
+  if (need > g_rasterCap) {
     g_rasterBuf = (unsigned char *)realloc(g_rasterBuf, need);
     g_rasterCap = need;
   }
