@@ -44,8 +44,8 @@ function faults() {
   if (cells.length < 80) return [`only ${cells.length} views`];
   return cells.flatMap(({ name, mode, box, wanted }) => {
     if (ELSEWHERE.has(name)) return [];
-    const image = box.querySelector("img");
-    if (!image || !image.naturalWidth) return [`${name}: no picture`];
+    const image = box.querySelector('img, [data-testid="beyond"]');
+    if (!image || (image.localName === "img" && !image.naturalWidth)) return [`${name}: no picture`];
     const around = box.getBoundingClientRect(), at = image.getBoundingClientRect();
     let found = [at.x - around.x, at.y - around.y, at.width, at.height], expected = wanted;
     if (mode === "fill") {
@@ -64,6 +64,6 @@ while (left.length && performance.now() < ends) {
   left = faults();
 }
 left.forEach((fault) => console.error("FAIL", fault));
-console.log(`${cells.length - ELSEWHERE.size} pictures compared, ${left.length} wrong`);
+console.log(`${cells.length - ELSEWHERE.size} places compared, ${left.length} wrong`);
 window.checked = true;
 </script>

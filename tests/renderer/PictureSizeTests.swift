@@ -6,8 +6,9 @@
 // `--picture-pages <file>`, this writes each as they get it, a line each
 // (place|mode|size|width|height|the picture's x y width height|its bytes in
 // base64), for their tests (examples/isomer/tests/picture_sizes and
-// android_gestures). Two more, for Android's: "thin", a picture so narrow that
-// filling a wide place makes it longer than a host may lay out.
+// android_gestures). More for theirs: "beyond", a colour instead of a picture;
+// and for Android's "thin", a picture so narrow that filling a wide place makes
+// it longer than a host may lay out.
 import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
@@ -113,6 +114,23 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
         guard let rect else { return false }
         return zip([rect.minX, rect.minY, rect.width, rect.height], wanted).allSatisfy { abs(Double($0) - $1) < 0.2 }
     }
+    // Anything wider than a scroll that goes up and down (or higher than one
+    // that goes across) lies over both its edges alike, as SwiftUI's.
+    struct Beyond: View {
+        let axis: Axis.Set
+        var body: some View {
+            ScrollView(axis) {
+                if axis == .vertical {
+                    VStack(spacing: 8) { Word(); Color.red.frame(width: 400, height: 10).accessibilityIdentifier("beyond") }
+                } else {
+                    HStack(spacing: 8) { Word(); Color.red.frame(width: 10, height: 200).accessibilityIdentifier("beyond") }
+                }
+            }.frame(width: 160, height: 40)
+        }
+    }
+    let beyond: [(axis: Axis.Set, colour: [Double], word: [Double])] = [
+        (.vertical, [-120, 28.33, 400, 10], [72, 0, 16, 20.33]), (.horizontal, [24, -80, 10, 200], [0, 9.83, 16, 20.33]),
+    ]
     var pages = ""
     for big in [false, true] {
         host.imageSize = big ? CGSize(width: 400, height: 200) : CGSize(width: 40, height: 20)
@@ -150,26 +168,16 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
             let tree = show(Placed(place: place, mode: .fill, picture: "thin"), width: 6000, height: 160)
             pages += "\(place)|fill|thin|6000|160|0 0 6000 160|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
         }
+        for (axis, wanted, _) in beyond {
+            let tree = show(Beyond(axis: axis), width: 160, height: 40)
+            let placed = wanted.map { String($0) }.joined(separator: " ")
+            pages += "\(axis == .vertical ? "vscroll" : "hscroll")|colour|beyond|160|40|\(placed)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
+        }
         do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
         return
     }
 
-    // Anything wider than a scroll that goes up and down (or higher than one
-    // that goes across) lies over both its edges alike, as SwiftUI's.
-    struct Beyond: View {
-        let axis: Axis.Set
-        var body: some View {
-            ScrollView(axis) {
-                if axis == .vertical {
-                    VStack(spacing: 8) { Word(); Color.red.frame(width: 400, height: 10).accessibilityIdentifier("beyond") }
-                } else {
-                    HStack(spacing: 8) { Word(); Color.red.frame(width: 10, height: 200).accessibilityIdentifier("beyond") }
-                }
-            }.frame(width: 160, height: 40)
-        }
-    }
-    for (axis, wanted, word) in [(Axis.Set.vertical, [-120, 28.33, 400, 10], [72, 0, 16, 20.33]),
-                                 (.horizontal, [24, -80, 10, 200], [0, 9.83, 16, 20.33])] {
+    for (axis, wanted, word) in beyond {
         let views = laidOutViews(runtime.layoutTree(root: show(Beyond(axis: axis), width: 160, height: 40)).0)
         for (name, place) in [("beyond", wanted), ("word", word)] {
             let frame = views.first { $0.identifier == name }?.frame

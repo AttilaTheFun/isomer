@@ -91,6 +91,7 @@ internal fun pictureFault(case: PictureCase, window: View, corner: Offset, densi
     fun find(node: SemanticsNode): SemanticsNode? {
         val said = node.config.getOrNull(SemanticsProperties.ContentDescription)
         if (said == listOf("small") || said == listOf("big") || said == listOf("thin")) return node
+        if (node.config.getOrNull(SemanticsProperties.TestTag) == "beyond") return node
         return node.children.firstNotNullOfOrNull(::find)
     }
     val node = find(root) ?: return "${case.name}: no picture"
