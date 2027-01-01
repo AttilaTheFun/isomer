@@ -925,14 +925,51 @@ public struct Path: Equatable, Sendable {
 
     /// Whether the path scaled from the unit square draws as its shape does
     /// in any size: its `path(in:)` asked in two sizes of different aspect
-    /// and divided down agrees (a QR code's grid, a chevron). A shape with
-    /// geometry of its own (a fixed inset or radius, an arc of a set size)
-    /// doesn't, so hosts that lay it out themselves are asked its size
-    /// (TreeEncoder). A path with no shape behind it is as it is.
-    func isProportional() -> Bool {
-        guard source != nil else { return true }
-        return unitPath(for: CGSize(width: 97, height: 61)).serialized
-            == unitPath(for: CGSize(width: 53, height: 113)).serialized
+    /// and divided down is this one (a QR code's grid, a chevron). A shape
+    /// with geometry of its own (a fixed inset or radius, an arc of a set
+    /// size, a bar at least a point high) isn't, so hosts that lay it out
+    /// themselves are asked its size (TreeEncoder). A path with no shape
+    /// behind it is as it is. Kept with the shape it was asked of: two values
+    /// of a shape can be one path in the unit square and differ in a view.
+    var isProportional: Bool {
+        guard let source else { return true }
+        if let known = source.isProportional { return known }
+        let proportional = isSame(as: unitPath(for: CGSize(width: 97, height: 61)))
+            && isSame(as: unitPath(for: CGSize(width: 53, height: 113)))
+        source.isProportional = proportional
+        return proportional
+    }
+
+    /// `unitPath(for:)`, kept for the size last asked: a frame that flattens
+    /// the same shape at the same size again asks its `path(in:)` nothing.
+    func sized(_ size: CGSize) -> Path {
+        guard let source else { return self }
+        if let last = source.sized, last.size == size { return last.path }
+        let path = unitPath(for: size)
+        source.sized = (size, path)
+        return path
+    }
+
+    /// Whether `other` is this path, but for the arithmetic's rounding (as
+    /// finely as the tree carries them).
+    private func isSame(as other: Path) -> Bool {
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.00001 }
+        func near(_ a: CGPoint, _ b: CGPoint) -> Bool { near(a.x, b.x) && near(a.y, b.y) }
+        func near(_ a: CGRect, _ b: CGRect) -> Bool {
+            near(a.minX, b.minX) && near(a.minY, b.minY) && near(a.width, b.width) && near(a.height, b.height)
+        }
+        guard elements.count == other.elements.count else { return false }
+        for (one, two) in zip(elements, other.elements) {
+            switch (one, two) {
+            case (.move(let a), .move(let b)), (.line(let a), .line(let b)):
+                if !near(a, b) { return false }
+            case (.rect(let a), .rect(let b)), (.ellipse(let a), .ellipse(let b)):
+                if !near(a, b) { return false }
+            case (.closeSubpath, .closeSubpath): break
+            default: return false
+            }
+        }
+        return true
     }
 
     /// The path scaled from the unit square to `rect` (what a host does).
@@ -1173,5 +1210,9 @@ extension _ShapeView: View {}
 /// A shape's `path(in:)`, held by the unit-square path made from it.
 final class _PathSource: @unchecked Sendable {
     let make: (CGRect) -> Path
+    /// What the shape answered, kept for the next frame (`Path.isProportional`
+    /// and `Path.sized`; on the main actor, as the tree is encoded).
+    var isProportional: Bool?
+    var sized: (size: CGSize, path: Path)?
     init(_ make: @escaping (CGRect) -> Path) { self.make = make }
 }

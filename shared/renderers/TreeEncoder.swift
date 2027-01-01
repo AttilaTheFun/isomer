@@ -1344,17 +1344,14 @@ package final class FlatTreeEncoder {
                 // which the host draws only while it is the one it laid out.
                 // Scaled from the unit square it would be the shape in a 1×1
                 // box stretched to the frame.
-                if node.pathSize == nil, path.source != nil {
-                    let key = path.serialized
-                    if !Runtime.shared.isProportional(path, key: key) {
-                        let id = "\(handle()).pathsize"
-                        register(id, { value in Runtime.shared.recordPathSize(id: id, value: value) })
-                        let reported = Runtime.shared.pathSizes[id]
-                        if let reported { unit = Runtime.shared.sizedPath(path, key: key, size: reported.size) }
-                        out.params = (out.params ?? []) + [("pathSize", id), ("pathFor", reported?.reported ?? "")]
-                        let readSize: () -> String = { Runtime.shared.pathSizes[id]?.reported ?? "" }
-                        recordProbe(LiveProbe(read: readSize, value: readSize(), owner: flatteningOwners.last))
-                    }
+                if node.pathSize == nil, !path.isProportional {
+                    let id = "\(handle()).pathsize"
+                    register(id, { value in Runtime.shared.recordPathSize(id: id, value: value) })
+                    let reported = Runtime.shared.pathSizes[id]
+                    if let reported { unit = path.sized(reported.size) }
+                    out.params = (out.params ?? []) + [("pathSize", id), ("pathFor", reported?.reported ?? "")]
+                    let readSize: () -> String = { Runtime.shared.pathSizes[id]?.reported ?? "" }
+                    recordProbe(LiveProbe(read: readSize, value: readSize(), owner: flatteningOwners.last))
                 }
                 out.params = (out.params ?? []) + [("path", unit.serialized)]
                 // Its parts exactly as added (curves and arcs whole), for
