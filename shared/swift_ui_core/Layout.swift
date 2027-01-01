@@ -20,6 +20,8 @@ struct LayoutContext {
     var lineHeight: (Font) -> CGFloat = { $0.size * 1.3 }
     var usesDrawnSymbols = false
     var symbolSize: ((String, Double) -> CGSize?)?
+    /// Whether the host has an outline of a symbol that has none here.
+    var outlinesSymbol: ((String) -> Bool)?
     var margins: SurfaceMargins?
     /// Axis of the enclosing stack (affects Divider / Spacer orientation).
     var parentAxis: StackAxis = .vertical
@@ -254,7 +256,14 @@ func controlSymbolSize(_ node: RenderNode, name: String, measure: ((String, Doub
 private func drawnSymbolSize(_ node: RenderNode, ctx: LayoutContext) -> CGSize? {
     guard ctx.usesDrawnSymbols, node.symbolIsImage, let name = node.symbolName else { return nil }
     if let size = controlSymbolSize(node, name: name, measure: ctx.symbolSize) { return size }
-    guard let symbol = DrawnSymbol(rawValue: name) else { return nil }
+    guard let symbol = DrawnSymbol(rawValue: name) else {
+        guard ctx.outlinesSymbol?(name) == true else { return nil }
+        // The web's size for the same drawing, 1.15 times the em, and the
+        // scales of the symbols drawn here.
+        let scale = symbolScale(node)
+        let side = (node.font.size * 1.15 * (scale == "small" ? 0.82 : scale == "large" ? 1.32 : 1)).rounded()
+        return CGSize(width: side, height: side)
+    }
     if Renderer.current.componentStyle == .jetpackCompose {
         // ComposeRenderer sizes ImageVectors to 1.15 times the em.
         let side = node.font.size * 1.15

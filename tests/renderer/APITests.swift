@@ -2830,6 +2830,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
+    checkSymbolOutlines()
     checkHighlighterPlainColor(mock)
     checkDisabledSegmentHitTesting()
     checkSwiftButtons()

@@ -1,5 +1,6 @@
 // The drawn and headless layouts share the draw walk's symbol catalogue.
 import Foundation
+internal import IsomerSwiftUI
 
 enum DrawnSymbol: String {
     case appDashed = "app.dashed"
@@ -194,4 +195,11 @@ struct SymbolPath {
         ]
         return mast + waves + waves.map { line in line.map { CGPoint(x: -$0.x, y: $0.y) } }
     }()
+}
+
+/// Whether a drawn page has a drawing of the symbol, here or its host's own
+/// (`SymbolOutlining`), and no stand-in from the font.
+@MainActor
+func drawsSymbol(_ name: String) -> Bool {
+    DrawnSymbol(rawValue: name) != nil || (Runtime.shared.host as? SymbolOutlining)?.symbolOutline(name) != nil
 }

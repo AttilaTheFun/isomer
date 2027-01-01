@@ -128,13 +128,13 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   not persist. Their
   network transports are URLSession's (0.38, as Apple's WasmView's).
 
-- **SF Symbols on the GPU renderer** (Linux, Windows, the web's WebGPU) are
-  stand-in glyphs from the core's small table (`Image.glyph(forSystemName:)`),
-  U+FFFD for a name it lacks, and a tab bar's are none: the React and
-  Compose renderers draw the symbol table's paths (tools/symbols). The GPU
-  renderer should draw those paths too (rasterized in Swift, or by each
-  host's raster service). Reviews on Linux shows it (its list's Merged,
-  Drafts and check marks).
+- **SF Symbols on the web's and Android's GPU renderer** are stand-in glyphs
+  from the core's small table (`Image.glyph(forSystemName:)`), U+FFFD for a
+  name it lacks, and a tab bar's are none: the React and Compose renderers
+  draw the symbol table's paths (tools/symbols), and since 0.90 Linux and
+  Windows do (`shared/symbol_outlines`, a `SymbolOutlining` host). A web page
+  has the paths in its own script already, so its WebGPU host could answer
+  from there instead of carrying the Swift table too.
 
 ## WasmView on Apple (T1)
 

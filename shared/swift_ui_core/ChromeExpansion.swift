@@ -159,6 +159,7 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         var index = 0
         while let label = spec.params["label\(index)"] {
             items.append(WindowsTabItem(label: label, icon: spec.params["icon\(index)"] ?? "",
+                                        symbol: spec.params["symbol\(index)"] ?? "",
                                         badge: spec.params["badge\(index)"] ?? ""))
             index += 1
         }
