@@ -16,6 +16,7 @@
 #include <curl/curl.h>
 
 #include <dirent.h>
+#include <malloc.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -413,6 +414,12 @@ static void refreshSize(void) {
 }
 
 int iso_window_create(double width, double height, const char *title) {
+#ifdef __GLIBC__
+  // A large picture's memory goes back to the system as it is freed. glibc
+  // begins so and then, from the first one freed, keeps room for its like.
+  mallopt(M_MMAP_THRESHOLD, 4 << 20);
+  mallopt(M_TRIM_THRESHOLD, 8 << 20);
+#endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
     fprintf(stderr, "[iso] SDL_Init failed: %s\n", SDL_GetError());
     return 0;
