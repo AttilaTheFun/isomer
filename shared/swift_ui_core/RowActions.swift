@@ -72,16 +72,25 @@ extension View {
 /// they are laid out: the lines and headings of its sections, its submenus,
 /// and what is on (a toggle, a picker's choice).
 struct MenuContents {
+    /// A submenu in a menu has its own rows. The same declaration in a
+    /// ControlGroup also makes a segment with its own tint and enabled state.
+    struct Submenu: Equatable {
+        var title: String
+        var symbol: String?
+        var tint: Color?
+        var disabled = false
+    }
+
     enum Part: Equatable {
         /// A button, by its index in `items`; on or off, or nil for one that
         /// is neither.
-        case item(Int, on: Bool?)
+        case item(Int, on: Bool?, switchStyle: Bool = false)
         case line
         case heading(String)
         /// The next `count` buttons and submenus are a `ControlGroup`'s.
         case together(Int, Together)
         /// A submenu, up to its `close`.
-        case open(title: String, symbol: String?)
+        case open(Submenu)
         case close
     }
 
@@ -107,8 +116,8 @@ struct MenuContents {
 
     init(buttonsOnly: Bool = false) { self.buttonsOnly = buttonsOnly }
 
-    mutating func add(_ item: RowActionItem, on: Bool? = nil) {
-        parts.append(.item(items.count, on: on))
+    mutating func add(_ item: RowActionItem, on: Bool? = nil, switchStyle: Bool = false) {
+        parts.append(.item(items.count, on: on, switchStyle: switchStyle))
         items.append(item)
     }
 
@@ -139,8 +148,8 @@ struct MenuContents {
         if !palette { parts.append(.line) }
     }
 
-    mutating func addSubmenu(_ words: MenuWords, _ fill: (inout MenuContents) -> Void) {
-        parts.append(.open(title: words.title, symbol: words.symbol))
+    mutating func addSubmenu(_ words: MenuWords, tint: Color?, disabled: Bool, _ fill: (inout MenuContents) -> Void) {
+        parts.append(.open(Submenu(title: words.title, symbol: words.symbol, tint: tint, disabled: disabled)))
         fill(&self)
         parts.append(.close)
     }
@@ -149,7 +158,7 @@ struct MenuContents {
     /// line stands only between two rows of one menu, and one at a time; the
     /// heading of a section without rows goes with the section.
     var layout: [Part]? {
-        let plain = parts.allSatisfy { if case .item(_, on: nil) = $0 { true } else { false } }
+        let plain = parts.allSatisfy { if case .item(_, on: nil, _) = $0 { true } else { false } }
         guard !plain else { return nil }
         var out: [Part] = []
         // Of each menu being read, the outermost first: whether it has a row
@@ -212,7 +221,7 @@ struct MenuContents {
     enum Segment {
         /// A button, by its index in `items`; on or off, or neither.
         case button(Int, on: Bool?)
-        case menu(title: String, symbol: String?, [Part])
+        case menu(Submenu, [Part])
 
         var isButton: Bool { if case .button = self { true } else { false } }
         var isOn: Bool? { if case .button(_, let on) = self { on } else { nil } }
@@ -222,8 +231,8 @@ struct MenuContents {
         let layout = layout ?? parts
         return Self.parts(of: layout).compactMap { at, part in
             switch part {
-            case .item(let index, let on): .button(index, on: on)
-            case .open(let title, let symbol): .menu(title: title, symbol: symbol, Self.inside(layout, at: at))
+            case .item(let index, let on, _): .button(index, on: on)
+            case .open(let submenu): .menu(submenu, Self.inside(layout, at: at))
             case .line, .heading, .together, .close: nil
             }
         }
@@ -235,11 +244,13 @@ struct MenuContents {
     static func encoded(_ layout: [Part]) -> String {
         layout.map { part -> [String] in
             switch part {
-            case .item(let index, let on): ["i", String(index)] + (on.map { [$0 ? "1" : "0"] } ?? [])
+            case .item(let index, let on, let switchStyle):
+                // The first three fields keep their meaning for earlier hosts.
+                ["i", String(index)] + (on.map { [$0 ? "1" : "0"] + (switchStyle ? ["switch"] : []) } ?? [])
             case .line: ["l"]
             case .heading(let title): ["h", title]
             case .together(let count, let how): ["t", String(count), how.rawValue]
-            case .open(let title, let symbol): ["m", title, symbol ?? ""]
+            case .open(let submenu): ["m", submenu.title, submenu.symbol ?? ""]
             case .close: ["e"]
             }
         }.map { $0.joined(separator: "\u{1E}") }.joined(separator: "\u{1F}")
@@ -249,11 +260,14 @@ struct MenuContents {
         text.split(separator: "\u{1F}").compactMap { part in
             let fields = part.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
             switch (fields[0], fields.count) {
-            case ("i", 2...): return Int(fields[1]).map { .item($0, on: fields.count > 2 ? fields[2] == "1" : nil) }
+            case ("i", 2...):
+                return Int(fields[1]).map {
+                    .item($0, on: fields.count > 2 ? fields[2] == "1" : nil, switchStyle: fields.count > 3 && fields[3] == "switch")
+                }
             case ("l", _): return .line
             case ("h", 2...): return .heading(fields[1])
             case ("t", 2...): return Int(fields[1]).map { .together($0, fields.count > 2 ? Together(rawValue: fields[2]) ?? .titled : .titled) }
-            case ("m", 3...): return .open(title: fields[1], symbol: fields[2].isEmpty ? nil : fields[2])
+            case ("m", 3...): return .open(Submenu(title: fields[1], symbol: fields[2].isEmpty ? nil : fields[2]))
             case ("e", _): return .close
             default: return nil
             }
@@ -298,6 +312,16 @@ extension _GestureModifier: _AroundOneView { var _oneView: any View { child } }
 extension _PresentationModifier: _AroundOneView { var _oneView: any View { child } }
 extension _AlignmentGuide: _AroundOneView { var _oneView: any View { content } }
 extension _StackScopedView: _AroundOneView { var _oneView: any View { content } }
+
+/// A menu collects its items without building the views around them. Keep
+/// the innermost toggle style in effect for the same subtree as a build.
+private protocol _MenuToggleStyle: _AroundOneView {
+    var _menuToggleStyle: ToggleStyleOption { get }
+}
+
+extension _StackScopedView: _MenuToggleStyle where Value == ToggleStyleOption {
+    fileprivate var _menuToggleStyle: ToggleStyleOption { value }
+}
 extension _EquatableContent: _AroundOneView { var _oneView: any View { content } }
 extension _TaggedView: _AroundOneView { var _oneView: any View { inner } }
 /// The buttons of a menu, a context menu or a row's swipe actions, in order,
@@ -321,7 +345,14 @@ func collectRowActions(_ view: any View, ctx: inout BuildContext, into menu: ino
             let words = menuWords(toggle._toggleLabel, ctx: &ctx)
             let isOn = toggle._toggleIsOn
             menu.add(RowActionItem(title: words.title, subtitle: words.subtitle, symbol: words.symbol, role: nil, tint: ctx.env.tint,
-                                   disabled: !enabled, action: enabled ? { isOn.wrappedValue.toggle() } : {}), on: isOn.wrappedValue)
+                                   disabled: !enabled, action: enabled ? { isOn.wrappedValue.toggle() } : {}),
+                     on: isOn.wrappedValue, switchStyle: Runtime.shared.toggleStyleStack.last == .switch)
+            return
+        }
+        if let style = view as? _MenuToggleStyle {
+            Runtime.shared.toggleStyleStack.append(style._menuToggleStyle)
+            defer { Runtime.shared.toggleStyleStack.removeLast() }
+            collectRowActions(style._oneView, ctx: &ctx, into: &menu)
             return
         }
         if let picker = view as? _AnyPicker {
@@ -335,7 +366,7 @@ func collectRowActions(_ view: any View, ctx: inout BuildContext, into menu: ino
             // Its choices stand in the menu, without its title, or (style
             // `.menu`) in one of their own.
             if Runtime.shared.pickerStyleStack.last == "menu" {
-                menu.addSubmenu(menuWords(picker._pickerLabel, ctx: &ctx), addChoices)
+                menu.addSubmenu(menuWords(picker._pickerLabel, ctx: &ctx), tint: tint, disabled: !enabled, addChoices)
             } else {
                 menu.addGroup(addChoices)
             }
@@ -351,7 +382,7 @@ func collectRowActions(_ view: any View, ctx: inout BuildContext, into menu: ino
             let words = menuWords(inner._menuLabel, ctx: &ctx)
             var sub = ctx.descend("submenu")
             // (Disabled, its items are: SwiftUI's opens too.)
-            menu.addSubmenu(words) { menu in
+            menu.addSubmenu(words, tint: ctx.env.tint, disabled: !enabled) { menu in
                 collectRowActions(inner._menuContent, ctx: &sub, into: &menu)
             }
             return

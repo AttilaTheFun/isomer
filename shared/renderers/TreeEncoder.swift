@@ -1798,7 +1798,7 @@ package final class FlatTreeEncoder {
             let id = "\(handle()).ctx"
             let items = node.contextMenuItems
             register(id, { raw in if let i = Int(raw), items.indices.contains(i) { items[i].action() } })
-            out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items))]
+            out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items, keepSystemTint: true))]
             if let layout = node.contextMenuLayout { out.params?.append(("ctxlayout", MenuContents.encoded(layout))) }
         }
         if !node.swipeItems.isEmpty {
@@ -2586,13 +2586,18 @@ package func wireColor(_ text: String) -> Color? {
 }
 
 /// Row actions as a param: per item its index (the event's value), title,
-/// symbol, "d" when destructive and its tint ("#rrggbbaa", or empty), the
-/// fields record-separated and the items unit-separated.
-func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil) -> String {
+/// symbol, "d" when destructive and its tint ("#rrggbbaa", or empty), then
+/// optionally disabled, subtitle and the tint's system name for menus and
+/// groups. Fields are record-separated and items unit-separated.
+func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil, keepSystemTint: Bool = false) -> String {
     zip(indices ?? Array(items.indices), items).map { index, item in
-        [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
-         item.tint.map(wireHexColor) ?? ""].joined(separator: "\u{1E}")
-            + (item.disabled || item.subtitle != nil ? "\u{1E}" + (item.disabled ? "1" : "") : "") + (item.subtitle.map { "\u{1E}" + $0 } ?? "")
+        let name = keepSystemTint ? item.tint.flatMap(systemColorName) : nil
+        var fields = [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
+                      item.tint.map(wireHexColor) ?? ""]
+        if item.disabled || item.subtitle != nil || name != nil { fields.append(item.disabled ? "1" : "") }
+        if item.subtitle != nil || name != nil { fields.append(item.subtitle ?? "") }
+        if let name { fields.append(name) }
+        return fields.joined(separator: "\u{1E}")
     }.joined(separator: "\u{1F}")
 }
 

@@ -700,6 +700,11 @@ extension Menu: _PrimitiveView {
         // the wire's colours, "" for none.
         if items.contains(where: { $0.tint != nil }) {
             params["tints"] = items.map { $0.tint.map(wireHexColor) ?? "" }.joined(separator: "\n")
+            // The host can keep a system colour dynamic. Keep the resolved
+            // colour too, for hosts that draw the symbols themselves.
+            if items.contains(where: { $0.tint?.systemName != nil }) {
+                params["tintNames"] = items.map { $0.tint.flatMap(systemColorName) ?? "" }.joined(separator: "\n")
+            }
         }
         // Lines, headings, submenus and checkmarks (`MenuContents`).
         if let layout = menu.layout { params["layout"] = MenuContents.encoded(layout) }
