@@ -740,7 +740,7 @@ struct SnapshotRunner {
     /// an alert waits for a button, and has one of its own if given none.
     @MainActor
     static func checkPresentedTaps() {
-        enum Kind: CaseIterable { case cover, popover, dialog, alert, bare, item }
+        enum Kind: CaseIterable { case cover, popover, dialog, alert, bare, field, item }
         for kind in Kind.allCases {
             let runtime = Runtime()
             Runtime.run(in: runtime) {
@@ -765,6 +765,8 @@ struct SnapshotRunner {
                             Text("Sheet").alert("Label", isPresented: shown) { Button("Press") { presses += 1 } }
                         case .bare:
                             Text("Sheet").alert("Label", isPresented: shown) {}
+                        case .field:
+                            Text("Sheet").alert("Label", isPresented: shown) { TextField("Name", text: .constant("")) }
                         case .item:
                             Text("Sheet").alert("Label", item: Binding(get: { showing ? 1 : nil }, set: { showing = $0 != nil })) { _ in
                                 Button("Press") { presses += 1 }
@@ -786,7 +788,7 @@ struct SnapshotRunner {
                 func check(_ ok: Bool, _ what: String) {
                     if !ok { failures += 1; print("FAIL \(kind): \(what)") }
                 }
-                guard let label = frames["Label"], let press = frames[kind == .bare ? "OK" : "Press"] else { return check(false, "not shown") }
+                guard let label = frames["Label"], let press = frames[kind == .bare || kind == .field ? "OK" : "Press"] else { return check(false, "not shown") }
                 tap(label.midX, label.midY)
                 check(showing && base, "a tap on its text closed it")
                 tap(label.midX, (label.maxY + press.minY) / 2)
@@ -799,7 +801,7 @@ struct SnapshotRunner {
                 check(showing == (kind != .popover && kind != .dialog) && base, "a tap in the window's corner")
                 if showing && kind != .cover {
                     tap(press.midX, press.midY)
-                    check(!showing && base && presses == (kind == .bare ? 0 : 1), "its button closes it")
+                    check(!showing && base && presses == (kind == .bare || kind == .field ? 0 : 1), "its button closes it")
                 }
             }
         }
