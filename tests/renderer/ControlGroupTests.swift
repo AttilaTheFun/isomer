@@ -6,6 +6,7 @@ import IsomerSwiftUI
 
 @MainActor
 func checkControlGroups(_ mock: MockRenderer) {
+    checkMenuTints(mock)
     /// The group between two words, its style's own.
     struct Bracketed: ControlGroupStyle {
         func makeBody(configuration: Configuration) -> some View {
@@ -296,4 +297,64 @@ func checkControlGroups(_ mock: MockRenderer) {
     frame.send(bar?.edit, "leading:0")
     frame.send(bar?.edit, "leading:2")
     expect(pressed == ["Cut", "Words"], "each does what its button does: \(pressed)")
+}
+
+/// A system colour and a literal colour can have exactly the same components
+/// in the guest. Only the former should follow the host's appearance.
+@MainActor
+private func checkMenuTints(_ mock: MockRenderer) {
+    let literal = Color(red: 52.0 / 255, green: 199.0 / 255, blue: 89.0 / 255)
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    for named in [true, false, true] {
+        let tint = named ? Color.green : literal
+        Runtime.shared.installRootView {
+            VStack {
+                Text("Row").contextMenu {
+                    Button("Grow", systemImage: "leaf") {}.tint(tint)
+                    Button {} label: { Text("Prune"); Text("Later") }
+                        .tint(.purple.opacity(0.5)).disabled(true)
+                    Button("Leave") {}
+                }
+                Menu("More") {
+                    Button("Unchanged") {}.tint(literal)
+                    Button("Grow", systemImage: "leaf") {}.tint(tint)
+                    Button("Leave") {}
+                }
+            }
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let tree = mock.lastTree!
+        let frame = HostFrame(tree)
+        let rows = (findParam(frame.root, key: "ctxitems") ?? "").split(separator: "\u{1F}").map {
+            $0.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
+        }
+        guard rows.count == 3 else { return expect(false, "three context actions") }
+        expect(rows[0] == ["0", "Grow", "leaf", "", "#34c759ff"] + (named ? ["", "", "green"] : []),
+               "only a named tint adds a name after the original fields")
+        expect(rows[1].suffix(3) == ["1", "Later", "purple@0.50"], "a translucent tint keeps disabled and subtitle")
+        expect(rows[2] == ["2", "Leave", "", "", ""], "an untinted action is unchanged")
+
+        let patched = decoder.applyPatch(bytes: encoder.encodePatch(root: tree), to: retained)
+        retained = patched
+        for host in [frame, HostFrame(patched)] {
+            let menu = host.hostViews("menu").first
+            expect(menu.flatMap { param($0, "tints") } == "#34c759ff\n#34c759ff\n", "keep resolved tints for older hosts")
+            expect(menu.flatMap { param($0, "tintNames") } == (named ? "\ngreen\n" : nil),
+                   "menu names follow their items and clear when a literal replaces a system colour")
+        }
+    }
+    Runtime.shared.installRootView {
+        NavigationStack {
+            Text("Page").toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Edit") { Button("Grow", systemImage: "leaf") {}.tint(.green) }
+                }
+            }
+        }
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let actions = findParam(HostFrame(mock.lastTree!).root, key: "trailingMenuItems")
+    expect(actions?.hasSuffix("\u{1E}green") == true, "a toolbar menu keeps the same system tint")
 }

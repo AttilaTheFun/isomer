@@ -3029,7 +3029,7 @@ func _menuItemsParam(_ items: [_BarItem]) -> String {
     guard items.contains(where: { $0.menu != nil }) else { return "" }
     return items.map { item in
         guard let menu = item.menu else { return "" }
-        let rows = encodeRowActions(menu.items) + (menu.layout.map { "\u{1D}" + MenuContents.encoded($0) } ?? "")
+        let rows = encodeRowActions(menu.items, inMenu: true) + (menu.layout.map { "\u{1D}" + MenuContents.encoded($0) } ?? "")
         return rows.split(separator: "\n", omittingEmptySubsequences: false).joined(separator: " ")
     }.joined(separator: "\n")
 }

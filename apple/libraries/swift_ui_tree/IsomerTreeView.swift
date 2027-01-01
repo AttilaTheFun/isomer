@@ -1517,12 +1517,12 @@ struct MenuItems: View {
 
     private var items: [RowAction] {
         let symbols = list("symbols"), roles = list("roles"), tints = list("tints"), disabled = list("disabledItems")
-        let subtitles = list("subtitles")
+        let subtitles = list("subtitles"), tintNames = list("tintNames")
         func at(_ list: [String], _ index: Int) -> String { index < list.count ? list[index] : "" }
         return node.options.compactMap { $0 }.dropFirst().enumerated().map { index, title in
             RowAction(index: String(index + 1), title: title, subtitle: at(subtitles, index), symbol: at(symbols, index),
                       role: at(roles, index) == "destructive" ? .destructive : at(roles, index) == "cancel" ? .cancel : nil,
-                      tint: colorFromHex(at(tints, index)), disabled: at(disabled, index) == "1")
+                      tint: hostSystemColor(at(tintNames, index)) ?? colorFromHex(at(tints, index)), disabled: at(disabled, index) == "1")
         }
     }
 
@@ -3977,7 +3977,7 @@ struct RowAction: Identifiable {
             let fields = item.split(separator: "\u{1E}", omittingEmptySubsequences: false).map(String.init)
             func field(_ i: Int) -> String { i < fields.count ? fields[i] : "" }
             return RowAction(index: field(0), title: field(1), subtitle: field(6), symbol: field(2), role: field(3) == "d" ? .destructive : nil,
-                             tint: colorFromHex(field(4)), disabled: field(5) == "1")
+                             tint: hostSystemColor(field(7)) ?? colorFromHex(field(4)), disabled: field(5) == "1")
         }
     }
 
