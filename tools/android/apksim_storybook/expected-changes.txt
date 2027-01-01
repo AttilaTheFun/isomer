@@ -3,11 +3,19 @@
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
 
-# A new story: dividers, in columns and in rows.
-new layout.dividers
+# A row of frames wider than the page is whole, and goes over both of its
+# edges, as on the iPhone.
+changed shapes.basic
 
-# An inline picker in a section shows its label, as the first of its rows.
-changed controls.inline
+# The group is 32 points high, as its source says: it was squeezed to 31.
+changed controls.controlgroup
 
-# `.datePickerStyle(.graphical)`.
-new controls.datestyle
+# A graphical date picker's weeks are a seventh of its width, 47.5 points, as
+# on the iPhone: the story's stage centres the month, so it stands lower.
+changed controls.datestyle
+
+# A picture's circle was cut twice along its edge, and is cut once.
+changed images.assets
+
+# Symbols in a row stand on the line of their text.
+changed images.symbols
