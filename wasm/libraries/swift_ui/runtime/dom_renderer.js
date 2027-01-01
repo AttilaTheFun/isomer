@@ -4692,8 +4692,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   }
   // Whether a node fills the width (`.frame(maxWidth: .infinity)`), or is a
   // background, padding or the like round one that does.
+  // (And so does a column with one in it: a picture over its caption.)
   function fillsWidth(n) {
     if (n.expandW) return true;
+    if (n.k === "stack" && n.axis === "v" && n.width == null && n.growW) return (n.ch || []).some(fillsWidth);
     if (n.k !== "box" || n.width != null || (n.params || {}).maxW != null || (n.params || {}).fixed) return false;
     const content = (n.ch || []).filter((c) => !(c.params && c.params.layer));
     return content.length === 1 && fillsWidth(content[0]);
