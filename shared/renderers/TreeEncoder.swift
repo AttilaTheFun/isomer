@@ -959,6 +959,7 @@ package final class FlatTreeEncoder {
                 node.style = .alert
                 node.title = title
                 node.message = message
+                if presentation.content.presentationDismissDisabled { node.params = [("nodismiss", "1")] }
             case .request(let kind, let params, let onResult):
                 // A sheet on the wire flagged as a request: hosts run their
                 // own picker and answer on the result handler.

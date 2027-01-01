@@ -335,7 +335,7 @@ extension _PresentationModifier: _AroundViews {
     func _around(_ view: any View, all: String) -> any View {
         _PresentationModifier(
             child: view, isPresented: isPresented, style: style, makeContent: makeContent, onDismiss: onDismiss,
-            popoverAttachment: popoverAttachment, popoverArrowEdge: popoverArrowEdge)
+            popoverAttachment: popoverAttachment, popoverArrowEdge: popoverArrowEdge, waits: waits)
     }
 }
 
