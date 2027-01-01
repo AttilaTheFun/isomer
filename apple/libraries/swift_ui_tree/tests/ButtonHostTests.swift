@@ -11,7 +11,7 @@ import Testing
 @MainActor @Suite(.serialized)
 struct ButtonHostTests {
     /// Where the pointer goes: down, on the button and off it, and up.
-    enum Step { case down, on, off, up, upOff }
+    enum Step { case down, on, off, up, upOff, disable }
 
     @Test(arguments: [
         ([Step.down, .up], ["press=1", "tap=", "press=0"]),
@@ -26,6 +26,16 @@ struct ButtonHostTests {
     @Test func pressNotShown() async throws {
         let events = try await events(of: [.down, .up], params: ["pressable": "1"])
         #expect(events == ["tap="])
+    }
+
+    @Test func disabledButton() async throws {
+        let events = try await events(of: [.down, .up], params: ["pressable": "1", "press": "press", "disabled": "1"])
+        #expect(events.isEmpty)
+    }
+
+    @Test func disabledDuringPress() async throws {
+        let events = try await events(of: [.down, .disable, .up], params: ["pressable": "1", "press": "press"])
+        #expect(events == ["press=1", "press=0"])
     }
 
     private final class Log { var events: [String] = [] }
@@ -63,10 +73,26 @@ struct ButtonHostTests {
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(300))
         for step in steps {
-            let type: NSEvent.EventType = switch step {
-            case .down: .leftMouseDown
-            case .on, .off: .leftMouseDragged
-            case .up, .upOff: .leftMouseUp
+            let type: NSEvent.EventType
+            switch step {
+            case .down: type = .leftMouseDown
+            case .on, .off: type = .leftMouseDragged
+            case .up, .upOff: type = .leftMouseUp
+            case .disable:
+                // Keep the pressed view and its label across the guest's update.
+                #expect(log.events == ["press=1"])
+                var disabled = Wire_KV()
+                disabled.key = "disabled"
+                disabled.value = "1"
+                button.params.append(disabled)
+                button.ch = []
+                op.node = button
+                op.attrsOnly = true
+                patch.ops = [op]
+                let updated = FlatPatchTree.apply(patch: [UInt8](try patch.serializedData()), to: tree)
+                try #require(updated === tree)
+                try await Task.sleep(for: .milliseconds(150))
+                continue
             }
             let event = try #require(NSEvent.mouseEvent(
                 with: type, location: NSPoint(x: 100, y: step == .off || step == .upOff ? 95 : 50), modifierFlags: [],

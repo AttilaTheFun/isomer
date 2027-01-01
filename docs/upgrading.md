@@ -846,3 +846,8 @@ own changes, and this page gathers them.
   stack the first two ran once a view. With no view in the group they don't
   run: put one on the stack or list itself if it is to load what the group
   shows.
+
+## From 0.89 to 0.90
+
+- A `Toggle` with `.toggleStyle(.button)` now uses the app's `ButtonStyle`
+  when one surrounds it. Previously it kept its default border.
