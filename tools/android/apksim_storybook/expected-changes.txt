@@ -19,3 +19,8 @@ changed images.assets
 
 # Symbols in a row stand on the line of their text.
 changed images.symbols
+
+# The box's rounded edge, 130 pixels by at most 6 steps of 255: its clip is
+# drawn twice, once more to keep the ripple out of the corners, which are now
+# there to tap as in SwiftUI.
+changed gestures.tap
