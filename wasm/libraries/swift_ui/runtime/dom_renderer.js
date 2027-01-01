@@ -4522,14 +4522,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return {
       listStyle: currentListStyle, separators: currentListSeparators, minRow: currentListMinRowHeight,
       sidebar: inSidebar, splitBack: currentSplitBack, column: currentDesktopColumn, depth: renderDepth,
-      cell: inListCell, header: inListHeader, sized: sizedByFrame, capped: widthCappedByParent, free: heightIsFree, freeWidth: widthIsFree, presented: presentationDepth, sheet: inSheet,
+      cell: inListCell, header: inListHeader, sized: sizedByFrame, capped: widthCappedByParent, scrolled: scrolledDown, free: heightIsFree, freeWidth: widthIsFree, presented: presentationDepth, sheet: inSheet,
       pill: pendingTabPill, page: pageKey,
     };
   }
   function restoreContext(c) {
     currentListStyle = c.listStyle; currentListSeparators = c.separators; currentListMinRowHeight = c.minRow;
     inSidebar = c.sidebar; currentSplitBack = c.splitBack; currentDesktopColumn = c.column; renderDepth = c.depth;
-    inListCell = c.cell; inListHeader = c.header; sizedByFrame = c.sized; widthCappedByParent = c.capped; heightIsFree = c.free; widthIsFree = c.freeWidth; presentationDepth = c.presented; inSheet = c.sheet;
+    inListCell = c.cell; inListHeader = c.header; sizedByFrame = c.sized; widthCappedByParent = c.capped; scrolledDown = c.scrolled; heightIsFree = c.free; widthIsFree = c.freeWidth; presentationDepth = c.presented; inSheet = c.sheet;
     pendingTabPill = c.pill;
   }
   // Whether a child would render the same under either context. A split
@@ -4539,7 +4539,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function sameContext(a, b) {
     return a.listStyle === b.listStyle && a.separators === b.separators && a.minRow === b.minRow
       && a.sidebar === b.sidebar && !a.splitBack === !b.splitBack && a.depth === b.depth && a.cell === b.cell && a.header === b.header
-      && a.capped === b.capped && a.free === b.free && a.freeWidth === b.freeWidth && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
+      && a.capped === b.capped && a.scrolled === b.scrolled && a.free === b.free && a.freeWidth === b.freeWidth && a.presented === b.presented && a.sheet === b.sheet && a.page === b.page
       && (a.sized === b.sized || (!!a.sized && !!b.sized && a.sized.w === b.sized.w && a.sized.h === b.sized.h))
       && (a.column ? a.column.column : null) === (b.column ? b.column.column : null);
   }
@@ -4671,6 +4671,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // Whether the node being rendered sits in a box or a VStack (whose width
   // bounds it), not a horizontal stack, a scroll or a ZStack.
   let widthCappedByParent = false;
+  // Whether the node being rendered is what a vertical scroll scrolls.
+  let scrolledDown = false;
   // Whether the node being rendered has as much height, or width, as it
   // wants: it is in a scroll of that axis or a `.fixedSize`, with no frame or
   // layer of a size of its own between.
@@ -4761,6 +4763,50 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     return { w: 0, h: 0 };
   }
 
+  // How large a view is whatever its room: a frame's own size, and a stack's,
+  // a padding's or a background's of the frames in it. (SwiftUI's stacks are
+  // never smaller than that; the first frame of a size around one that is
+  // longer says, by its alignment, over which edge it goes.) Nothing for what
+  // gives way, a word or a resizable picture, which the browser sizes, nor for
+  // a picture of its own size, known only once it is there.
+  const NOT_RIGID = { w: 0, h: 0 };
+  const rigidSizes = new WeakMap();
+  function rigidSize(n) {
+    const params = n.params || {};
+    if (n.width != null && n.height != null) return { w: n.width, h: n.height };
+    if (n.k !== "box" && n.k !== "stack" && n.width == null && n.height == null) return NOT_RIGID;
+    let size = rigidSizes.get(n);
+    if (size) return size;
+    let w = 0, h = 0;
+    // (Sized by what is around them: a GeometryReader, a `.position`, a row
+    // of a list, a screen with a bar; and by the browser a Grid. Of a
+    // `ViewThatFits` only one is drawn.)
+    if ((n.k === "box" || n.k === "stack") && !params.geo && params.posX === undefined && !params.cell && !params.inset
+        && !params.grid && !params.gridRow && params.fits === undefined && params.spanKeys == null) {
+      const content = (n.ch || []).filter((c) => !(c.params && c.params.layer));
+      const along = n.k === "stack" && n.axis !== "z" ? n.axis : null;
+      for (const c of content) {
+        const of = rigidSize(c);
+        w = along === "h" ? w + of.w : Math.max(w, of.w);
+        h = along === "v" ? h + of.h : Math.max(h, of.h);
+      }
+      const gaps = (n.spacing != null ? n.spacing : 8) * (content.length - 1);
+      if (along === "h" && w > 0) w += gaps;
+      if (along === "v" && h > 0) h += gaps;
+      if (n.padding) {
+        if (w > 0) w += n.padding[1] + n.padding[3];
+        if (h > 0) h += n.padding[0] + n.padding[2];
+      }
+      if (params.maxW != null) w = Math.min(w, Number(params.maxW));
+      if (params.maxH != null) h = Math.min(h, Number(params.maxH));
+      if (params.minW != null) w = Math.max(w, Number(params.minW));
+      if (params.minH != null) h = Math.max(h, Number(params.minH));
+    }
+    size = { w: n.width != null ? n.width : w, h: n.height != null ? n.height : h };
+    rigidSizes.set(n, size);
+    return size;
+  }
+
   // The width cap of a `.frame(maxWidth:)` at or under a chain of wrapper
   // boxes (a modifier's: a background, a padding, an offset), with the
   // paddings on the way: what those boxes are at most, as in SwiftUI a
@@ -4815,9 +4861,15 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       s.minHeight = 0;
       s.minWidth = 0;
     }
-    if ((parentAxis === "v" && n.growW) || (parentAxis === "h" && n.growH)) {
+    // (Across a column by its width: what is stretched starts at the start
+    // where the frames in it are wider than the column, whatever that aligns.)
+    if (parentAxis === "v" && n.growW && rigidSize(n).w > 0) s.width = "100%";
+    else if ((parentAxis === "v" && n.growW) || (parentAxis === "h" && n.growH)) {
       s.alignSelf = "stretch";
     }
+    // What a vertical scroll scrolls lies over both its edges where the frames
+    // in it are wider than it is.
+    if (scrolledDown && rigidSize(n).w > 0) s.marginLeft = `min(0px, calc(50% - ${rigidSize(n).w / 2}px))`;
     // A `Grid`'s line that is not a row (a divider) spans every column.
     const gridLine = (n.params || {}).gridLine;
     if (gridLine != null && !(n.params || {}).gridRow) {
@@ -4995,11 +5047,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const sizedBefore = sizedByFrame;
         sizedByFrame = n.k === "box"
           ? { w: n.width != null, h: n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
-        const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
+        const cappedBefore = widthCappedByParent, scrolledBefore = scrolledDown, freeBefore = [heightIsFree, widthIsFree];
         [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
+        scrolledDown = n.k === "scroll" && n.axis !== "h";
         try { return renderChild(c, childKey, childAxis); }
-        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; [heightIsFree, widthIsFree] = freeBefore; if (isSplit && i === 0) inSidebar--; }
+        finally { sizedByFrame = sizedBefore; widthCappedByParent = cappedBefore; scrolledDown = scrolledBefore; [heightIsFree, widthIsFree] = freeBefore; if (isSplit && i === 0) inSidebar--; }
       });
     } finally {
       currentListStyle = previousListStyle;
@@ -5063,6 +5116,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           // Never narrower than its layers' minimum (a 44pt avatar under a
           // presence dot kept its size while the row squeezed the stack).
           s.minWidth = "min-content";
+          s.minHeight = rigidSize(n).h;
           kids = kids.map((kid, i) => {
             const c = (n.ch || [])[i] || {};
             return h("div", {
@@ -5071,7 +5125,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
                 gridArea: "1 / 1", display: "grid", placeItems: place,
                 // A fixed-size layer keeps its size as the stack's minimum
                 // (an avatar under a presence dot); flexible layers may shrink.
-                minWidth: fixedSize(c).w, minHeight: fixedSize(c).h,
+                minWidth: rigidSize(c).w, minHeight: rigidSize(c).h,
                 width: c.growW ? "100%" : undefined,
                 height: c.growH ? "100%" : undefined,
                 // Each layer stacks above the previous even when an earlier
@@ -5091,7 +5145,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
               className: i > 0 ? "iso-pass" : undefined,
               style: {
                 pointerEvents: i > 0 ? undefined : HITS, display: "flex",
-                minWidth: fixedSize(c).w, minHeight: fixedSize(c).h,
+                minWidth: rigidSize(c).w, minHeight: rigidSize(c).h,
                 width: c.growW ? "100%" : undefined, height: c.growH ? "100%" : undefined,
               },
             }, kid));
@@ -5102,12 +5156,14 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.alignItems = n.axis === "h"
             ? (alignCSS[n.alignV] || "center")
             : (alignCSS[n.alignH] || "center");
-          s.minHeight = 0;
-          s.minWidth = 0;
+          // Never shorter than the frames in it, so what doesn't fit lies
+          // over its parent's edges as the parent aligns it, not over its own
+          // end. (No `justifyContent`: one stretched, with nothing in it that
+          // grows, begins at its start as before.)
+          const least = rigidSize(n);
+          s.minHeight = least.h;
+          s.minWidth = least.w;
           s.gap = n.spacing != null ? n.spacing : 8;
-          // Longer than its room, it lies over both its ends alike. (In a
-          // scroll it starts at the start: there is room beyond the end.)
-          if (n.axis === "h" ? !widthIsFree : !heightIsFree) s.justifyContent = "center";
         }
         return h("div", props, kids);
       }
@@ -5712,11 +5768,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.flexDirection = "column";
           s.alignItems = alignCSS[n.alignH] || "center";
           s.justifyContent = alignCSS[n.alignV] || "center";
-          // Shrinkable by default, but a `.frame(minHeight:)` /
-          // `.frame(minWidth:)` bound set above stands (a chat log that is
-          // at least the viewport tall, bottom-aligned).
-          if ((n.params || {}).minH == null) s.minHeight = 0;
-          if ((n.params || {}).minW == null) s.minWidth = 0;
+          // Shrinkable by default, down to the frames in it, or to a
+          // `.frame(minWidth:minHeight:)` of its own (a chat log that is at
+          // least the viewport tall, bottom-aligned).
+          const least = rigidSize(n);
+          s.minHeight = least.h;
+          s.minWidth = least.w;
         }
         // Semantic list rows carry a `cell` role instead of baked-in
         // chrome — this host's row idiom: comfortable padding, a minimum

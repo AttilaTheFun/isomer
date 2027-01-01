@@ -76,8 +76,9 @@ internal fun PicturePlace(case: PictureCase, events: IsoEvents, corner: (Offset)
     ) { IsoRoot(case.tree, events) }
 }
 
-/** Where Compose answers otherwise: a column taller than its place starts at
- *  the place's top, and a picture that fills spills over its share of a stack
+/** Where Compose answers otherwise: a column taller than its place for a
+ *  picture of its own size (which is known only once it is in) starts at the
+ *  place's top, and a picture that fills spills over its share of a stack
  *  without counting there. */
 private val elsewhere = setOf("vstack own big", "padding own big", "two own big", "two fill small", "two fill big")
 
