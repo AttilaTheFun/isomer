@@ -72,9 +72,10 @@ class UNode internal constructor(
             }
             p.str("maxW").toDoubleOrNull()?.let { w = minOf(w, it) }
             p.str("maxH").toDoubleOrNull()?.let { h = minOf(h, it) }
-            p.str("minW").toDoubleOrNull()?.let { w = maxOf(w, it) }
-            p.str("minH").toDoubleOrNull()?.let { h = maxOf(h, it) }
         }
+        // (Its own minimum is its own, whatever it is.)
+        p.str("minW").toDoubleOrNull()?.let { w = maxOf(w, it) }
+        p.str("minH").toDoubleOrNull()?.let { h = maxOf(h, it) }
         attrs.width?.let { w = it }
         attrs.height?.let { h = it }
         if (w > 0 || h > 0) RigidSize(w, h) else null

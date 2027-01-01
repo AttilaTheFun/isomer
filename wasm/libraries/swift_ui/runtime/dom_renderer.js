@@ -4774,7 +4774,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   function rigidSize(n) {
     const params = n.params || {};
     if (n.width != null && n.height != null) return { w: n.width, h: n.height };
-    if (n.k !== "box" && n.k !== "stack" && n.width == null && n.height == null) return NOT_RIGID;
+    if (n.k !== "box" && n.k !== "stack" && n.width == null && n.height == null && params.minW == null && params.minH == null) return NOT_RIGID;
     let size = rigidSizes.get(n);
     if (size) return size;
     let w = 0, h = 0;
@@ -4799,9 +4799,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       }
       if (params.maxW != null) w = Math.min(w, Number(params.maxW));
       if (params.maxH != null) h = Math.min(h, Number(params.maxH));
-      if (params.minW != null) w = Math.max(w, Number(params.minW));
-      if (params.minH != null) h = Math.max(h, Number(params.minH));
     }
+    // (Its own minimum is its own, whatever it is.)
+    if (params.minW != null) w = Math.max(w, Number(params.minW));
+    if (params.minH != null) h = Math.max(h, Number(params.minH));
     size = { w: n.width != null ? n.width : w, h: n.height != null ? n.height : h };
     rigidSizes.set(n, size);
     return size;
@@ -5073,7 +5074,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.columnGap = rows.length && rows[0].spacing != null ? rows[0].spacing : 8;
           s.rowGap = n.spacing != null ? n.spacing : 8;
           s.justifyContent = "start";
-          s.minWidth = 0;
+          s.minWidth = rigidSize(n).w;
           s.maxWidth = "100%";
           return h("div", props, kids);
         }

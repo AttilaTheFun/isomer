@@ -55,6 +55,9 @@ private struct OverfullPlace {
         across("leadrow", [112, 112, 112], y: 13.5), across("padrow", [122, 96, 70]),
         across("inrow", [112, 95, 78]), across("backrow", [112, 96, 80]),
         across("shapes", [289, 289, 289], y: 19, width: 70, height: 44),
+        // (A least width of its own, round what is sized by what is around it.)
+        across("minreader", [0, -120, -240], width: 400), across("minfits", [0, -120, -240], width: 400),
+        across("minposition", [0, -120, -240], width: 400), across("mingrid", [0, -120, -240], width: 400),
         down("column", [62, 41, 20]), down("tall", [0, -70, -140], height: 200),
         down("maxcolumn", [41, 41, 41]), down("maxtall", [-70, -70, -70], height: 200),
         down("zcolumn", [41, 41, 41]),
@@ -81,6 +84,10 @@ private struct Overfull: View {
         (marked == "beyond" ? Color.red : Color.green).frame(width: width, height: height).accessibilityIdentifier(marked)
     }
 
+    func least(_ view: some View) -> some View {
+        view.frame(height: 10).background(Color.red).accessibilityIdentifier("beyond").frame(width: 160, height: 30, alignment: side)
+    }
+
     @ViewBuilder var body: some View { if OverfullPlace.all.first(where: { $0.name == place })!.down { down } else { across } }
     @ViewBuilder var across: some View {
         switch place {
@@ -100,6 +107,10 @@ private struct Overfull: View {
             VStack(alignment: side.horizontal, spacing: 2) { one(20, 5, ""); row() }.frame(width: 160, height: 30, alignment: .leading)
         case "padrow": row().padding(10).frame(width: 160, height: 30, alignment: side)
         case "inrow": HStack(spacing: 2) { row(); Spacer(minLength: 0) }.frame(width: 160, height: 30, alignment: side)
+        case "minreader": least(GeometryReader { _ in Color.clear }.frame(minWidth: 400))
+        case "minfits": least(ViewThatFits { one(20, 10, "") }.frame(minWidth: 400))
+        case "minposition": least(one(20, 10, "").position(x: 10, y: 5).frame(minWidth: 400))
+        case "mingrid": least(Grid { GridRow { one(20, 10, "") } }.frame(minWidth: 400))
         case "shapes":
             HStack(spacing: 12) {
                 ForEach(0..<3, id: \.self) { _ in one(50, 50, "") }
