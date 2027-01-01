@@ -187,8 +187,13 @@ export function baseStyle(n, ctx) {
   // cornerRadius has CLIP semantics (SwiftUI clips to the rounded rect);
   // without overflow:hidden an oversized child (a fill image) pokes past
   // the rounded corners and the frame itself.
-  // (Not what a circle around it already cuts: "radiusOf" "outer".)
-  if (n.radius && !(n.params && n.params.radiusOf === "outer")) { s.borderRadius = n.radius; s.overflow = "hidden"; }
+  // (Not what a circle around it already cuts: "radiusOf" "outer". A
+  // `.shadow`'s is its silhouette's, and cuts nothing: "shadow".)
+  const radiusOf = n.params && n.params.radiusOf;
+  if (n.radius && radiusOf !== "outer") {
+    s.borderRadius = n.radius;
+    if (radiusOf !== "shadow") s.overflow = "hidden";
+  }
   if (clipsToCircle(n)) { delete s.borderRadius; s.clipPath = "circle(closest-side)"; }
   if (n.opacity != null) s.opacity = n.opacity;
   if (n.shadow) {

@@ -737,6 +737,9 @@ extension View {
                 case .rectangle, .path, nil: break
                 }
             }
+            // The silhouette's: a shadow clips nothing, and a tap in a corner
+            // lands.
+            if box.cornerRadius != 0 { box.hostHints.append(("radiusOf", "shadow")) }
             return box
         }
     }

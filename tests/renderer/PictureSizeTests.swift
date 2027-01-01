@@ -263,4 +263,22 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
     runtime.drawTree(root: mock.lastTree!)
     expect(near(drawn["picture"]?.dest, [40, 70, 120, 60]) && near(drawn["picture"]?.clip, [70, 70, 60, 60]),
            "rounded corners are the frame's (\(drawn))")
+    checkShadowRadii(mock)
+}
+
+/// A shadow has its content's shape, and says that it clips nothing itself.
+@MainActor
+private func checkShadowRadii(_ mock: MockRenderer) {
+    let red = Color.red.frame(width: 100, height: 64)
+    for (view, radius) in [
+        (AnyView(red.cornerRadius(12).shadow(radius: 3)), 12.0), (AnyView(red.clipShape(Circle()).shadow(radius: 3)), 9999),
+        (AnyView(red.background(Color.blue, in: Capsule()).shadow(radius: 3)), 9999), (AnyView(red.shadow(radius: 3)), 0),
+    ] {
+        Runtime.shared.installRootView { view }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let shadow = flatNodes(HostFrame(mock.lastTree!).root) { $0.shadow != nil }.first
+        let said = shadow.flatMap { param($0, "radiusOf") }
+        expect(shadow != nil && (shadow?.radius ?? 0) == radius && said == (radius > 0 ? "shadow" : nil),
+               "a shadow's radius is \(shadow?.radius ?? 0), not \(radius), of \(said ?? "itself")")
+    }
 }

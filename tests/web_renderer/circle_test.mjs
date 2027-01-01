@@ -106,14 +106,15 @@ for (const [name, tree, expected] of [
   const renderer = createDOMTreeRenderer({ container, sendEvent: () => {} });
   const seen = [];
   const inner = (params) => ({ k: "box", radius: 9999, bg: red, width: 40, height: 24, params: { a11yId: "inner", ...params }, ch: [] });
-  for (const params of [{ radiusOf: "outer" }, {}, { radiusOf: "outer", clip: "1" }, { radiusOf: "other" }]) {
+  for (const params of [{ radiusOf: "outer" }, {}, { radiusOf: "outer", clip: "1" }, { radiusOf: "other" }, { radiusOf: "shadow" }]) {
     renderer.render({ k: "stack", axis: "v", ch: [{ ...clip("circle", { width: 100, height: 64 }), ch: [inner(params)] }] });
     await committed();
     const { style } = container.all().find((element) => element.attributes["data-testid"] === "inner");
     seen.push([!!style.borderRadius, style.overflow || "", style.width, !!style.background]);
   }
-  check("in a clipped circle, then not, then in one and cut to its bounds, then something unknown", seen,
-    [[false, "", seen[0][2], true], [true, "hidden", seen[0][2], true], [false, "hidden", seen[0][2], true], [true, "hidden", seen[0][2], true]]);
+  check("in a clipped circle, then not, then in one and cut to its bounds, then something unknown, then a shadow's", seen,
+    [[false, "", seen[0][2], true], [true, "hidden", seen[0][2], true], [false, "hidden", seen[0][2], true], [true, "hidden", seen[0][2], true],
+      [true, "", seen[0][2], true]]);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
