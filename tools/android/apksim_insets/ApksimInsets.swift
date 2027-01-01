@@ -73,33 +73,9 @@ func texts(_ control: Control, _ file: String, sized: inout Set<String>) throws 
     return found
 }
 
-func run() throws -> Int32 {
-    var apk = "", target = "", out = "", launcher = defaultLauncher
-    var rest = CommandLine.arguments.dropFirst()
-    while let argument = rest.popFirst() {
-        guard let value = rest.popFirst() else { throw Failure("\(argument) needs a value") }
-        switch argument {
-        case "--apk": apk = value
-        case "--apk-target": target = value
-        case "--out": out = value
-        case "--apksim": launcher = value
-        default: throw Failure("unknown option \(argument)")
-        }
-    }
-    if out.isEmpty || apk.isEmpty == target.isEmpty {
-        throw Failure("usage: apksim-insets (--apk <apk> | --apk-target <label>) --out <dir> [--apksim <launcher>]")
-    }
-    // The caller's paths, as `bazel run` leaves its working directory.
-    let base = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
-    func resolved(_ path: String) -> String {
-        path.hasPrefix("/") ? path : URL(fileURLWithPath: base).appendingPathComponent(path).standardizedFileURL.path
-    }
-    out = resolved(out)
-    apk = apk.isEmpty ? try builtAPK(target) : resolved(apk)
-    try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-
-    let (process, control, _) = try launchApp(apk, on: launcher, log: out + "/apksim.log")
-    defer { if process.isRunning { process.terminate() } }
+/// Every screen, through every change: what went wrong, and how many views
+/// were watched.
+func check(_ control: Control, _ out: String) throws -> (problems: [String], views: Int) {
     func send(_ command: String) throws {
         let answer = try control.send(command)
         if answer.hasPrefix("error") { throw Failure("\(command): \(answer)") }
@@ -141,6 +117,38 @@ func run() throws -> Int32 {
         }
     }
     _ = try? control.send("quit")
+    return (problems, views)
+}
+
+func run() throws -> Int32 {
+    var apk = "", target = "", out = "", launcher = defaultLauncher
+    var rest = CommandLine.arguments.dropFirst()
+    while let argument = rest.popFirst() {
+        guard let value = rest.popFirst() else { throw Failure("\(argument) needs a value") }
+        switch argument {
+        case "--apk": apk = value
+        case "--apk-target": target = value
+        case "--out": out = value
+        case "--apksim": launcher = value
+        default: throw Failure("unknown option \(argument)")
+        }
+    }
+    if out.isEmpty || apk.isEmpty == target.isEmpty {
+        throw Failure("usage: apksim-insets (--apk <apk> | --apk-target <label>) --out <dir> [--apksim <launcher>]")
+    }
+    // The caller's paths, as `bazel run` leaves its working directory.
+    let base = ProcessInfo.processInfo.environment["BUILD_WORKING_DIRECTORY"] ?? FileManager.default.currentDirectoryPath
+    func resolved(_ path: String) -> String {
+        path.hasPrefix("/") ? path : URL(fileURLWithPath: base).appendingPathComponent(path).standardizedFileURL.path
+    }
+    out = resolved(out)
+    apk = apk.isEmpty ? try builtAPK(target) : resolved(apk)
+    try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+
+    let log = out + "/apksim.log"
+    let (process, control, _) = try launchApp(apk, on: launcher, log: log)
+    defer { if process.isRunning { process.terminate() } }
+    let (problems, views) = try explained(process, log: log) { try check(control, out) }
     for problem in problems { print("FAIL \(problem)") }
     print("apksim-insets: \(views) views on \(screens.count) screens, \(steps.count) changes of the insets each: \(problems.isEmpty ? "every view stayed" : "\(problems.count) problems")")
     return problems.isEmpty ? 0 : 1

@@ -97,6 +97,19 @@ struct ReleasePlanTests {
         }
     }
 
+    /// Nothing heavy begins beside an iPhone's first start but what the lanes
+    /// wait for, and no iPhone starts beside the tests of the Mac's app.
+    @Test func anIPhoneStartsInPeace() throws {
+        for (name, plan) in Self.modes where plan.tests {
+            let steps = plan.steps
+            for waiting in ["The Windows targets built on Linux, and run under Wine", "The Storybooks with Bazel 8.5.0", "The tests that drive the Mac's app"] {
+                guard let step = steps.first(where: { $0.name == waiting }) else { #expect(waiting.contains("8.5") && !plan.bazel8, "\(name)"); continue }
+                #expect(step.after.contains("An iPhone started"), "\(name): \(waiting)")
+            }
+            #expect(steps.allSatisfy { $0.name != "A second iPhone started" || $0.after == ["The tests that drive the Mac's app"] })
+        }
+    }
+
     /// The checkouts: the job's commit, its stamped files, its own settings.
     @Test func theCheckoutsAreTheJobsWithItsChanges() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("release-plan-\(UUID().uuidString)").path
