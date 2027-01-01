@@ -607,17 +607,25 @@ export async function boot({
   // A reader's tap renders what it changed before its event returns, not a
   // frame later: what that frame presents may be something only the
   // reader's gesture can open (a file picker: Safari opens one from
-  // `input.click()` only while the click is being dispatched).
+  // `input.click()` only while the click is being dispatched). What the
+  // page reports of that frame as it mounts (the sizes of its geometry
+  // readers: a list can have dozens) is rendered together in one more, and
+  // what that one reports by the next frame: a render for each report would
+  // hold the page up for as many.
   let renderingInGesture = false;
   const GESTURES = new Set(["click", "pointerup", "touchend", "keydown", "keyup"]);
   function hostEvent(id, value) {
     bridge.isoHostEvent(id, value);
     const event = window.event;
-    if (!renderFrame || !event || !event.isTrusted || !GESTURES.has(event.type)) return;
-    cancelAnimationFrame(renderFrame);
-    renderFrame = 0;
+    if (renderingInGesture || !event || !event.isTrusted || !GESTURES.has(event.type)) return;
     renderingInGesture = true;
-    try { bridge.isoRender(); } finally { renderingInGesture = false; }
+    try {
+      for (let pass = 0; renderFrame && pass < 2; pass += 1) {
+        cancelAnimationFrame(renderFrame);
+        renderFrame = 0;
+        bridge.isoRender();
+      }
+    } finally { renderingInGesture = false; }
   }
 
 

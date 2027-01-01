@@ -430,6 +430,17 @@ js_test(
     entry_point = "metal_mount_test.mjs",
 )
 
+# How often a tap renders: boot.js and the renderer, the app played by the test.
+js_test(
+    name = "gesture_render_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":metal_mount_modules",
+    ],
+    entry_point = "gesture_render_test.mjs",
+)
+
 js_test(
     name = "metal_queue_test",
     size = "small",
