@@ -166,14 +166,17 @@ package let defaultLauncher = FileManager.default.isExecutableFile(atPath: "/opt
 /// `apk` running on apksim, its log at `logPath`: launched on a free port,
 /// and again on another when apksim couldn't listen on it (taken in the
 /// moment between), at most three tries. `first` is what it answered to the
-/// first `settle`.
+/// first `settle`. An app whose main thread doesn't answer for a minute is
+/// ended, with every thread's stack in the log: apksim's own 5 s are the
+/// clock's, and count its work for `ui tree`, so on a full machine an app
+/// that is well went by them.
 package func launchApp(_ apk: String, on launcher: String, log logPath: String) throws -> (process: Process, control: Control, first: String) {
     let files = FileManager.default
     for attempt in 1...3 {
         let port = try freePort()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [launcher, "--control", "\(port)", "--headless", "--timeout", "3600", apk]
+        process.arguments = [launcher, "--control", "\(port)", "--headless", "--timeout", "3600", "--anr-timeout", "60", apk]
         _ = files.createFile(atPath: logPath, contents: nil)
         let log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
         process.standardOutput = log
