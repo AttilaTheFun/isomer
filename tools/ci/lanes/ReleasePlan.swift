@@ -129,17 +129,15 @@ public struct ReleasePlan: Sendable {
         add(bazel8, Step("The Storybooks with Bazel 8.5.0", lane: "Bazel 8.5.0", in: at("bazel8"), minutes: 60,
             environment: ["USE_BAZEL_VERSION": "8.5.0"],
             """
-            failed=0
             ISOMER_PLATFORMS="web linux android" \(build) \
             //isomer/web/storybook_web_application:storybook_web_application \
             //isomer/linux/storybook_linux_application:storybook_linux_application \
-            //isomer/android/storybook_android_application:storybook_android_application_apk || failed=1
+            //isomer/android/storybook_android_application:storybook_android_application_apk
             ISOMER_PLATFORMS=apple \(build) --ios_multi_cpus=sim_arm64 \
             //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
             //isomer/apple/storybook_isomer_ios_application \
-            //isomer/apple/storybook_macos_application:storybook_macos_application || failed=1
+            //isomer/apple/storybook_macos_application:storybook_macos_application
             for module in . examples; do (cd "$module" && bazel shutdown); done
-            exit $failed
             """))
 
         // --- The web's pictures: several Chromes, no Bazel.
