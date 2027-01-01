@@ -11,10 +11,11 @@
 #   runs nothing, as Nimbus refuses forks, and its skipped check counts as
 #   passed: nobody merges one directly; a maintainer reads it and pushes
 #   it to a branch here. One job, one check (`pr`).
-# - release: by hand (`run:`), to prepare a release. verify: every build and
-#   test, the devices' included (Android under Waydroid, the iPhone and the
-#   Mac in juicebox), and the Storybooks with the oldest Bazel isomer
-#   supports; proof: the screenshot proof alone; sdk-smoke: the SDK smoke
+# - release: by hand (`run:`), to prepare a release, its steps in lanes side
+#   by side (tools/ci/lanes). verify: every build and test, the devices'
+#   included (Android under Waydroid, the iPhone and the Mac in juicebox),
+#   and the Storybooks with the oldest Bazel isomer supports, where no pull
+#   request's run passed the very same tree with it; proof: the screenshot proof alone; sdk-smoke: the SDK smoke
 #   test (its own mode while the runner has 8 CPUs); packages: the published
 #   Apple apps built as a release builds them, their icon put in, signed by
 #   nobody (an artifact); prerelease: the builds signed and drafted;
@@ -141,13 +142,11 @@ jobs:
       # Only the exact base, even if the pull request expects changes.
       - uses: actions/cache/restore@v4
         id: cached
-        if: ${{ !cancelled() }}
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.event.pull_request.base.sha }}
       - name: The exact Android comparison set
         id: reference
-        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -159,7 +158,7 @@ jobs:
       # None kept (an old base): the base's own Storybook, pictured by its own check.
       - name: The base's Android pictures, made here
         id: made
-        if: ${{ !cancelled() && steps.reference.outputs.kept == 'false' }}
+        if: steps.reference.outputs.kept == 'false'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -171,7 +170,6 @@ jobs:
             --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk \
             --storybook isomer/storybook --out ../.ci/apksim-main --commit "$BASE"
       - name: The Android Storybook on apksim
-        if: ${{ !cancelled() && steps.reference.outcome == 'success' && steps.made.outcome != 'failure' }}
         working-directory: examples
         env:
           GOLDENS: ${{ steps.reference.outputs.folder }}
@@ -259,7 +257,6 @@ jobs:
       ICON: examples/isomer/storybook/artwork/storybook_icon/Storybook.icon
       PROOF_KIND: ${{ inputs.kind || 'full' }}
       PARTS: ${{ github.workspace }}/.ci/proof-parts
-      APPS: ${{ github.workspace }}/.ci/proof-apps
       # The release the SDK smoke test's consumers upgrade from (README,
       # "Upgrading isomer"), moved on at each release.
       PREVIOUS_ISOMER: "0.57.1"
@@ -364,80 +361,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/check_version_line.sh "$VERSION"
 
-      # verify: every build and the tests in this container.
-      - name: The web, Linux and Android built and tested
-        if: env.TESTS == 'true'
-        env:
-          ISOMER_PLATFORMS: web linux android
-          ISOMER_ANDROID_TEST_ABI: arm64-v8a
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
-        run: tools/ci/container_build.sh
-      # Android 13 under Waydroid in this job (tools/ci/hosted_android_emulator.sh
-      # boots it with the image's android-start), right after the build that
-      # made its apps. Each container_build.sh run clears only the platforms it
-      # builds (#657), so the Apple and Windows builds below keep them.
-      - name: The web view and the wasm page, on Android 13
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        run: tools/ci/hosted_android_test.sh .ci/platforms/android-arm64-v8a/storybook.apk .ci/platform-tests/android
-      - name: The Storybook's tests, headful on Android 13
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        run: tools/ci/hosted_headful_test.sh android .ci/platforms/headful/storybook-arm64-v8a.apk .ci/platform-tests/android/headful
-      - name: The Apple targets built and tested, on Linux
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          ISOMER_PLATFORMS: apple
-        run: tools/ci/container_build.sh
-      - name: The Windows targets built on Linux, and run under Wine
-        id: windows
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          ISOMER_PLATFORMS: windows
-        run: tools/ci/container_build.sh
-      # What the Storybook and Wine wrote, whole, should the Storybook have ended by itself.
-      - uses: actions/upload-artifact@v4
-        if: ${{ failure() && steps.windows.outcome == 'failure' }}
-        with:
-          name: windows-wine
-          path: .ci/windows-wine
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: The tests that draw (the web in Chrome, Linux under Xvfb)
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          ISOMER_PLATFORMS: web linux
-        run: tools/ci/container_build.sh headful
-      # The oldest Bazel isomer supports, in an output base of its own: in the
-      # same one as Bazel 9's builds, its Swift module cache clashes with
-      # theirs ("module '_Builtin_stddef' is defined in both"). Its server and
-      # its files are gone when the step ends, the job's settings back.
-      - name: The Storybooks with Bazel 8.5.0
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          USE_BAZEL_VERSION: 8.5.0
-        run: |
-          own="$RUNNER_TEMP/bazel8"
-          ended() {
-            for module in . examples; do
-              (cd "$module" && bazel shutdown) || true
-              cp "$RUNNER_TEMP/bazel9-$(basename "$PWD/$module").user" "$module/.bazelrc.user"
-            done
-            chmod -R u+w "$own" && rm -rf "$own"
-          }
-          for module in . examples; do cp "$module/.bazelrc.user" "$RUNNER_TEMP/bazel9-$(basename "$PWD/$module").user"; done
-          trap ended EXIT
-          for module in . examples; do echo "startup --output_user_root=$own" >> "$module/.bazelrc.user"; done
-          failed=0
-          ISOMER_PLATFORMS="web linux android" tools/ci/container_build.sh \
-            //isomer/web/storybook_web_application:storybook_web_application \
-            //isomer/linux/storybook_linux_application:storybook_linux_application \
-            //isomer/android/storybook_android_application:storybook_android_application_apk || failed=1
-          ISOMER_PLATFORMS=apple tools/ci/container_build.sh --ios_multi_cpus=sim_arm64 \
-            //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
-            //isomer/apple/storybook_isomer_ios_application \
-            //isomer/apple/storybook_macos_application:storybook_macos_application || failed=1
-          exit $failed
-
       # The SDK smoke test (tests/sdk_consumer; docs/hermetic_toolchains.md,
       # "The SDKs' checks"): each cell built at the previous release, then
       # upgraded in the same output base to this commit's isomer and SDKs,
@@ -446,7 +369,7 @@ jobs:
       # loads and runs the APK's code without installing the APK or launching
       # its activity, which Android 13's run does.
       - name: The SDK smoke test
-        if: ${{ !cancelled() && env.SMOKE == 'true' }}
+        if: env.SMOKE == 'true'
         env:
           ISOMER_PLATFORMS: android
         run: |
@@ -469,116 +392,87 @@ jobs:
               (cd tests/sdk_consumer && bazel --output_base="$consumer" shutdown) || true
               rm -rf "$consumer"
               echo "::endgroup::"
+              [ $failed = 0 ] || break 2
             done
           done
           git checkout -- tests/sdk_consumer
           exit $failed
 
-      # The proof's apps: the web, Android (arm64, for Waydroid here), and
-      # the iPhone's and the Mac's on Linux; the web and Android pictured
-      # here, the iPhone and the Mac in juicebox below.
-      - name: The proof's web app built
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
+      # Comparison only. A cache miss can still use the tree's PR artifact.
+      - uses: actions/cache/restore@v4
+        id: cached
+        if: env.TESTS == 'true'
+        with:
+          path: .ci/apksim-main
+          key: apksim-main-${{ github.sha }}
+      - name: The exact Android comparison set
+        id: reference
+        if: env.TESTS == 'true'
         env:
-          ISOMER_PLATFORMS: web
-        run: tools/ci/proof.sh --stage build --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-web"
-      - name: The proof's Android app built
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
-        env:
-          PROOF_ANDROID_ABI: arm64-v8a
-        run: tools/ci/proof.sh --stage build --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-android"
-      - name: The proof's iPhone and Mac apps built, on Linux
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
-        env:
-          ISOMER_PLATFORMS: apple
-        run: tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-apple"
-      - name: The web pictured, in Chrome
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
-        run: tools/ci/proof.sh --stage shoot --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-web"
-      - name: Android pictured, on Android 13
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
-        run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
-
-      # The packages: Android's and the site; the Apple apps are built in
-      # juicebox, below.
-      - name: The Android app and the site
-        if: env.ALPHA == 'true'
-        env:
-          ISOMER_PLATFORMS: android web
-        run: tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
-
-      # Everything that needs macOS, in juicebox, the image's own (Xcode 27.2,
-      # its iPhone simulator), which sees the checkout: the iPhone's and the
-      # Mac's tests (the test stories, the Storybook's headful and hosted
-      # tests, mixed mode's render tests), their pictures, the apps built with
-      # its Xcode (unsigned, stamped and signed below), and at a release the
-      # iPhone app for the simulator. Then the apps' icon exactly as Xcode
-      # draws it on a Mac, which juicebox's emulated GPU does to a level or
-      # two: the images kept in the repository, put in by build_tools' `icons`,
-      # which refuses any other difference
-      # (examples/isomer/storybook/artwork/storybook_icon/README.md).
-      # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
-      - name: The iPhone's and the Mac's tests and pictures, and the Apple builds (juicebox)
-        if: ${{ !cancelled() && (env.TESTS == 'true' || env.PROOF == 'true' || env.APPLE == 'true') }}
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.sha }}
+          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
+        # Built with no token in Bazel's environment, then run with it.
         run: |
-          failed=0 icons="$RUNNER_TEMP/icons" actool="$RUNNER_TEMP/actool"
-          if [ "$APPLE" = true ]; then
-            cd examples
-            bazel build //tools/ci_tools:icons //tools/ci_tools:actool
-            base="$(bazel info output_base)" root="$(bazel info execution_root)"
-            for tool in icons actool; do
-              path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
-              case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
-              cp -L "$path" "$RUNNER_TEMP/$tool"
-            done
-            cd ..
-          fi
-          for module in . examples benchmarks; do (cd "$module" && bazel shutdown); done
-          # Xcode's own toolchain there, not rules_applecross's: its settings while it runs, all of them here, this job's
-          # back after. No import: juicebox's macOS has none of the runner's paths, and .bazelrc's try-import passes over
-          # the rest of a file from an import it can't read, without a word. Left out: Nimbus' downloader config, whose
-          # placeholders only Linux's builds ask for.
-          for module in . examples; do cp "$module/.bazelrc.user" "$RUNNER_TEMP/bazelrc-$(basename "$PWD/$module").user"; done
-          trap 'for module in . examples; do cp "$RUNNER_TEMP/bazelrc-$(basename "$PWD/$module").user" "$module/.bazelrc.user"; done' EXIT
-          printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 \
-            | tee .bazelrc.user > examples/.bazelrc.user
-          juicebox-ci up
-          # HOSTED_SIM_KEPT: one iPhone simulator for all of these steps, cleaned between them
-          # (tools/ci/hosted_simulator.sh); a new one's first minutes are its slowest.
-          mac() { local seconds="$1"; shift; juicebox-ci run --timeout "$seconds" -- env -u RUNNER_TEMP HOSTED_SIM_KEPT=/tmp/isomer-simulator "$@"; }
-          if [ "$TESTS" = true ]; then
-            mac 3000 HOSTED_APPLE_PLATFORMS="ios macos" tools/ci/hosted_apple_test.sh "$(ls .ci/platforms/*storybook_ios*.ipa | head -1)" \
-              "$(ls .ci/platforms/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple "$(ls .ci/platforms/*webview_ios*.ipa 2>/dev/null | head -1)" || failed=1
-            mac 5400 HEADFUL_APPLE_PARTS="ios macos hosted" tools/ci/hosted_headful_test.sh apple "$(ls .ci/platforms/headful/*storybook_ios*.ipa | head -1)" \
-              "$(ls .ci/platforms/headful/*storybook_macos*.zip | head -1)" .ci/platform-tests/apple/headful || failed=1
-            # Every test that needs macOS, isomer's own and the examples'.
-            mac 5400 tools/ci/container_build.sh mac || failed=1
-          fi
-          if [ "$PROOF" = true ]; then
-            # The iPhone's and the Mac's at the same time, each one's log whole as it ends.
-            for platform in ios macos; do
-              mac 3000 tools/ci/proof.sh --stage shoot --platform "$platform" --kind "$PROOF_KIND" \
-                --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" > "$RUNNER_TEMP/proof-$platform.log" 2>&1 &
-              declare "$platform=$!"
-            done
-            for platform in macos ios; do
-              wait "${!platform}" || failed=1
-              echo "== the pictures: $platform"; cat "$RUNNER_TEMP/proof-$platform.log"
-            done
-          fi
-          put() { "$icons" put --icon "$ICON" --catalog examples/isomer/storybook/assets/Assets.xcassets --actool "$actool" "$@"; }
-          if [ "$APPLE" = true ]; then
-            mac 5400 ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/apple-packages --config=prod $PUBLISHED_APPLE &&
-              put .ci/apple-packages/* || failed=1
-            # A folder of their own: package empties the one it's given, and Android's came first.
-            if [ "$ALPHA" = true ] && [ $failed = 0 ]; then mv .ci/apple-packages/* .ci/packages/; fi
-          fi
-          if [ "$SIMULATOR" = true ]; then
-            mac 5400 ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
-              //isomer/apple/storybook_ios_application:storybook_ios_sim_application &&
-              put --codesign "juicebox-ci run --root -- codesign" .ci/simulator/* || failed=1
-          fi
-          exit $failed
+          (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
+          "$RUNNER_TEMP/apksim-reference"
+      # None kept (an old base): the base's own Storybook, pictured by its own check.
+      - name: The base's Android pictures, made here
+        id: made
+        if: steps.reference.outputs.kept == 'false'
+        env:
+          BASE: ${{ github.sha }}
+        run: |
+          # Not back: a failure, or the check would compare the base with itself.
+          trap 'git checkout --quiet --detach "$GITHUB_SHA" || exit 1' EXIT
+          git checkout --quiet --detach "$BASE"
+          cd examples
+          bazel run @isomer//tools/android/apksim_storybook -- \
+            --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk \
+            --storybook isomer/storybook --out ../.ci/apksim-main --commit "$BASE"
+      # Every build, test and picture, in lanes side by side in this container
+      # (tools/ci/lanes/ReleasePlan.swift says which, and what each waits for):
+      # Linux with the web and Android, Apple's on Linux, Windows, Android 13
+      # (Waydroid), the web's pictures in Chrome, and macOS (juicebox, the
+      # image's own, which sees this container's disk): two iPhones, the Mac's
+      # screen and Xcode's builds. Each Bazel has a checkout of its own,
+      # beside the job's. The first failure ends the other lanes, and the job fails unless
+      # every step ran and passed. No lane sees the job's grant, GitHub's token
+      # or what an ID token is asked with.
+      - name: The builds, the tests and the pictures, in lanes
+        if: env.TESTS == 'true' || env.PROOF == 'true' || env.APPLE == 'true'
+        env:
+          GOLDENS: ${{ steps.reference.outputs.folder }}
+          MARKER: ${{ steps.reference.outputs.marker }}
+          # Only where no pull request's run of this very tree is known to have passed it.
+          BAZEL8: ${{ steps.reference.outputs.bazel8 }}
+        run: |
+          asked=(--kind "$PROOF_KIND" --logs "$RUNNER_TEMP/lanes")
+          [ "$TESTS" != true ] || asked+=(--tests --apksim)
+          [ "$TESTS" != true ] || [ "$BAZEL8" = false ] || asked+=(--bazel8)
+          [ "$PROOF" != true ] || asked+=(--proof)
+          [ "$ALPHA" != true ] || asked+=(--packages)
+          [ "$APPLE" != true ] || asked+=(--apple)
+          [ "$SIMULATOR" != true ] || asked+=(--simulator)
+          bazel run --script_path="$RUNNER_TEMP/run-lanes" //tools/ci/lanes
+          "$RUNNER_TEMP/run-lanes" release "${asked[@]}"
+      # Each step's log, whole.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.RUN != 'pages' }}
+        with:
+          name: lanes
+          path: ${{ runner.temp }}/lanes
+          if-no-files-found: ignore
+          retention-days: 14
+      # What the Storybook and Wine wrote, whole, should the Storybook have ended by itself.
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && env.TESTS == 'true' }}
+        with:
+          name: windows-wine
+          path: ${{ runner.workspace }}/lanes/windows/isomer/.ci/windows-wine
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       # The signing keys come into this container further down, and juicebox's macOS sees its whole disk: nothing of it may
       # be left by then, or a job that signs ends here. Looked for by the program it runs (a process can change its name;
       # a zombie runs none), every thread's.
@@ -611,73 +505,39 @@ jobs:
           path: .ci/platform-tests
           retention-days: 14
 
-      # Comparison only. A cache miss can still use the tree's PR artifact.
-      - uses: actions/cache/restore@v4
-        id: cached
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
+      # The pictures there are, when a step failed: the proof needs them all.
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && env.PROOF == 'true' }}
         with:
-          path: .ci/apksim-main
-          key: apksim-main-${{ github.sha }}
-      - name: The exact Android comparison set
-        id: reference
-        if: ${{ !cancelled() && env.TESTS == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.sha }}
-          CACHE_HIT: ${{ steps.cached.outputs.cache-hit }}
-        # Built with no token in Bazel's environment, then run with it.
-        run: |
-          (cd examples && env -u GH_TOKEN bazel run --script_path="$RUNNER_TEMP/apksim-reference" @isomer//tools/android/apksim_storybook/reference)
-          "$RUNNER_TEMP/apksim-reference"
-      # None kept (an old base): the base's own Storybook, pictured by its own check.
-      - name: The base's Android pictures, made here
-        id: made
-        if: ${{ !cancelled() && steps.reference.outputs.kept == 'false' }}
-        env:
-          BASE: ${{ github.sha }}
-        run: |
-          # Not back: a failure, or the check would compare the base with itself.
-          trap 'git checkout --quiet --detach "$GITHUB_SHA" || exit 1' EXIT
-          git checkout --quiet --detach "$BASE"
-          cd examples
-          bazel run @isomer//tools/android/apksim_storybook -- \
-            --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk \
-            --storybook isomer/storybook --out ../.ci/apksim-main --commit "$BASE"
-      - name: The Android Storybook on apksim
-        id: apksim
-        if: ${{ !cancelled() && env.TESTS == 'true' && steps.reference.outcome == 'success' && steps.made.outcome != 'failure' }}
-        working-directory: examples
-        env:
-          GOLDENS: ${{ steps.reference.outputs.folder }}
-          MARKER: ${{ steps.reference.outputs.marker }}
-        run: >-
-          bazel run @isomer//tools/android/apksim_storybook --
-          --apk-target //isomer/android/storybook_android_application:storybook_android_application_apk
-          --storybook isomer/storybook
-          --out ../.ci/apksim --goldens "$GOLDENS" --base "$MARKER"
-          --require-goldens --commit ${{ github.sha }}
+          name: proof-parts
+          path: |
+            .ci/proof-parts
+            .ci/proof-ios
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       # main's, kept by commit for the pull requests after it.
       - name: main's Android pictures
         id: pictures
-        if: ${{ !cancelled() && steps.apksim.outcome == 'success' && steps.cached.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' }}
+        if: ${{ success() && env.TESTS == 'true' && steps.cached.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' }}
         run: |
           rm -rf .ci/apksim-main && mkdir .ci/apksim-main
           cp .ci/apksim/android-*.png .ci/apksim/commit.txt .ci/apksim/unsettled.txt .ci/apksim-main/
       - uses: actions/cache/save@v4
-        if: ${{ !cancelled() && steps.pictures.outcome == 'success' }}
+        if: steps.pictures.outcome == 'success'
         with:
           path: .ci/apksim-main
           key: apksim-main-${{ github.sha }}
       # The proof (Reviews' format 2: proof.json and its files) from every
-      # part that came back (a missing platform's pictures fail it), and its
+      # platform's pictures (one missing fails it), and its
       # comparison with the release before's (proof-diff.json, build_tools'
       # proof-diff, built with no token in Bazel's environment; it never
       # fails the job).
       - name: The proof
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$PARTS" --proof "$RUNNER_TEMP/proof"
       - name: The proof's comparison
-        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -697,6 +557,9 @@ jobs:
           retention-days: 14
 
       # --- Signed and drafted: only when everything above passed. ---------
+      - name: The Apple apps, beside Android's
+        if: env.ALPHA == 'true'
+        run: mv .ci/apple-packages/* .ci/packages/
       - name: The icon's dark appearance
         if: env.ALPHA == 'true'
         run: tools/ci/check_mac_icons.sh .ci/packages
