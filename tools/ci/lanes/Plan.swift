@@ -100,6 +100,8 @@ public struct Report: Sendable {
     public struct Line: Sendable {
         public var step: Step
         public var ending: Ending
+        /// When it began, in seconds after the run did: nil if it never did.
+        public var began: Int? = nil
         public var seconds: Int
         public var log: String
     }

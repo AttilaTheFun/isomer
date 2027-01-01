@@ -45,6 +45,7 @@ public struct Runner {
 
         func end(_ index: Int, _ ending: Ending, began: Int) {
             lines[index].ending = ending
+            lines[index].began = began - started
             lines[index].seconds = Self.now() - began
             let step = lines[index].step
             switch ending {
@@ -180,11 +181,13 @@ public struct Runner {
 }
 
 extension Report {
-    /// The run in a table, as GitHub's summary shows one.
+    /// The run in a table, as GitHub's summary shows one: with when each step
+    /// began and ended, so that what ran beside one that failed is there.
     public var summary: String {
-        var text = "| Lane | Step | Time | |\n|---|---|---|---|\n"
+        var text = "| Lane | Step | From | To | Time | |\n|---|---|---|---|---|---|\n"
         for line in lines {
-            text += "| \(line.step.lane) | \(line.step.name) | \(Runner.clock(line.seconds)) | \(Runner.words(line.ending)) |\n"
+            let (from, to) = line.began.map { (Runner.clock($0), Runner.clock($0 + line.seconds)) } ?? ("", "")
+            text += "| \(line.step.lane) | \(line.step.name) | \(from) | \(to) | \(Runner.clock(line.seconds)) | \(Runner.words(line.ending)) |\n"
         }
         text += "\n\(memory)\n"
         if let failure { text += "\n**\(failure)**\n" }

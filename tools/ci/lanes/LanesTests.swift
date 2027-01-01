@@ -78,7 +78,7 @@ struct LanesTests {
         #expect(!runs(text("slow")))
         #expect(text("next").isEmpty && !FileManager.default.fileExists(atPath: folder.appendingPathComponent("next").path))
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("after").path))
-        #expect(output.contains("| a | next | 0:00 | never started |"))
+        #expect(output.contains("| a | next |  |  | 0:00 | never started |"))
         #expect(output.contains("**b: fails failed (7)**"))
         // The failed step's log is the last one.
         let order = ["a: slow, ended with the run", "==== b: fails, failed (7)", "why it failed", "| Lane | Step |"]
@@ -92,7 +92,7 @@ struct LanesTests {
             step("fails", lane: "b", "until [ -e ready ]; do sleep 0.05; done; exit 1"),
         ])
         #expect(status != 0)
-        #expect(output.contains("| a | polite | 0:00 | ended with the run |") || output.contains("| a | polite | 0:01 | ended with the run |"))
+        #expect(output.contains(#/\| a \| polite \| 0:00 \| 0:0[0-2] \| 0:0[0-2] \| ended with the run \|/#), "\(output)")
         #expect(try log("polite").contains("told"))
     }
 
@@ -143,6 +143,15 @@ struct LanesTests {
         #expect(status != 0)
         #expect(try log("long").split(separator: "\n").count == 200_000)
         #expect(try log("fails") == "out\nerror\n")
+    }
+
+    /// What ran beside what: a tap left unanswered may have been beside a build.
+    @Test func theSummarySaysWhenEachStepRan() throws {
+        let (status, output) = try run([step("first", lane: "a", "sleep 2"), step("second", lane: "b", after: ["first"], "sleep 1")])
+        #expect(status == 0)
+        let second = try #require(output.firstMatch(of: #/\| b \| second \| 0:0(\d) \| 0:0(\d) \|/#), "\(output)")
+        let first = try #require(output.firstMatch(of: #/\| a \| first \| 0:00 \| 0:0(\d) \|/#), "\(output)")
+        #expect(second.1 >= first.1 && second.2 > second.1 && first.1 >= "1", "\(output)")
     }
 
     /// The summary says how near the container was to its limit, and with what.

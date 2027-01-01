@@ -163,7 +163,8 @@ public struct ReleasePlan: Sendable {
             "\(shoot) --platform android --apps \(apps) --review \(parts)/proof-part-android"))
 
         // --- macOS (juicebox): one boot, an iPhone each for two lanes, the Mac's screen, Bazel.
-        // The second iPhone boots once the first is up, beside the builds, and draws once they are through.
+        // The second iPhone boots once the first is up, beside the builds, and draws once they are through: not up by then
+        // is a failure of its own.
         let results = seen("linux", ".ci/platform-tests/apple"), pictures = seen("linux", parts), proofApps = seen("apple", apps)
         func booted(_ phone: Int) -> String {
             macOS(1200, #"bash -c '. tools/ci/hosted_simulator.sh; hosted_sim_start "isomer-\#(phone)" true && hosted_sim_end'"#, phone: phone)
@@ -199,7 +200,7 @@ public struct ReleasePlan: Sendable {
         add(proof, Step("The iPhone's pictures, \(first)", lane: "The first iPhone", after: ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(first, as: "first", phone: 1)))
         add(proof, Step("A second iPhone started", lane: "The second iPhone",
-            after: ["An iPhone started"], in: at("mac"), minutes: 25, booted(2)))
+            after: ["An iPhone started"], in: at("mac"), minutes: 15, booted(2)))
         add(proof, Step("The iPhone's pictures, \(second)", lane: "The second iPhone", after: quiet + ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(second, as: "second", phone: 2)))
         add(proof, Step("The iPhone's pictures together, and against SwiftUI's", lane: "Apple, on Linux",
