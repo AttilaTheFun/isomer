@@ -9,6 +9,52 @@ import XCTest
 /// in place and nothing above it, a change of only the drawn transforms and
 /// opacity reaches the node's layer alone, and kept nodes keep their objects.
 final class FlatPatchTreeTests: XCTestCase {
+    /// A shadow borrows the bounds of the surface that casts it. That
+    /// radius describes the shadow on drawing hosts. Only an actual
+    /// panel should clip the surface before SwiftUI draws the shadow.
+    @MainActor
+    func testBorrowedShadowRadiusLeavesTheContentsAlone() throws {
+        func card(radius: Double, borrowed: Bool) -> Wire_Node {
+            node("card") {
+                if radius > 0 { $0.radius = radius }
+                $0.shadow.color.a = 0.6
+                $0.shadow.radius = 3
+                $0.shadow.x = 2
+                $0.shadow.y = 2
+                if borrowed { $0.params.append(kv("radiusOf", "shadow")) }
+            }
+        }
+
+        func image(_ root: PatchedNode) throws -> Data {
+            let view = SwiftUI.HStack(spacing: 8) {
+                SwiftUI.Color.red.frame(width: 24, height: 36)
+                SwiftUI.Color.red.frame(width: 24, height: 36)
+            }
+            .modifier(OwnDecorations(node: root.flat, send: { _, _ in }))
+            .modifier(TapDecorations(node: root.flat, send: { _, _ in }))
+            .frame(width: 96, height: 64)
+            .background(SwiftUI.Color.white)
+            let renderer = SwiftUI.ImageRenderer(content: view)
+            renderer.scale = 2
+            let cg = try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(cg.width, 192)
+            XCTAssertEqual(cg.height, 128)
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+
+        let first = card(radius: 0, borrowed: false)
+        let root = try XCTUnwrap(FlatPatchTree.apply(patch: patch([op("n", first)]), to: nil))
+        let uncut = try image(root)
+        for borrowed in [true, false, true] {
+            let next = card(radius: 16, borrowed: borrowed)
+            let bytes = try patch([op("n", next, attrsOnly: true)])
+            let retained = FlatPatchTree.apply(patch: bytes, to: root)
+            XCTAssertTrue(retained === root)
+            let same = try image(root) == uncut
+            XCTAssertEqual(same, borrowed)
+        }
+    }
+
     @MainActor
     func testGuestDragSpace() {
         let gesture = OuterDecorations.guestDrag(space: "global")
