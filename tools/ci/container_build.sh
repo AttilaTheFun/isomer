@@ -611,6 +611,7 @@ if has web; then
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_guest_access:wasm_guest_access_test \
+        //isomer/tests/wasm_pictures:wasm_pictures_test \
         //isomer/tests/wasm_engines:wasmkit_modules_test //isomer/tests/wasm_engines:wasmkit_guest_temp_dir_test \
         //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
         $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \

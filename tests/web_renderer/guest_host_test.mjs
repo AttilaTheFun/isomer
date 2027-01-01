@@ -52,7 +52,7 @@ globalThis.window = Object.assign(globalThis, {
  *  guest calls them. */
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const instantiate = WebAssembly.instantiate;
-async function guest(bundleIdentifier) {
+async function guest(bundleIdentifier, options = {}) {
   const memory = { buffer: new ArrayBuffer(1 << 20) };
   let top = 8;
   const put = (bytes) => { const at = top; top += bytes.length; new Uint8Array(memory.buffer, at, bytes.length).set(bytes); return at; };
@@ -68,7 +68,7 @@ async function guest(bundleIdentifier) {
       iso_hot_start: nothing, iso_hot_render: nothing, iso_hot_resize: nothing, iso_hot_set_color_scheme: nothing,
     } };
   };
-  const handle = await runHotBundle({ wasm: new Uint8Array(0), container: new FakeNode("div"), bundleIdentifier });
+  const handle = await runHotBundle({ wasm: new Uint8Array(0), container: new FakeNode("div"), bundleIdentifier, ...options });
   WebAssembly.instantiate = instantiate;
   const taken = (packed) => new Uint8Array(memory.buffer, Number(packed & 0xffffffffn), Number(packed >> 32n)).slice();
   const invoke = (id, bytes) => { const at = put(bytes); return taken(imports.swift_ffi.closure_invoke(id, at, bytes.length)); };
@@ -80,7 +80,8 @@ async function guest(bundleIdentifier) {
   };
   const store = dependency("isomerSecureStore");
   return {
-    imports, invoke, store, stop: () => handle.stop(),
+    imports, invoke, store, stop: () => handle.stop(), tree: () => handle.tree(),
+    render: (bytes) => imports.iso_hot.render_tree(put(bytes), bytes.length),
     command(key, value) {
       const k = encoder.encode(key), v = encoder.encode(value);
       imports.iso_hot.platform_command(put(k), k.length, put(v), v.length);
@@ -136,6 +137,60 @@ check("it opens links alone, with no way back to the page", opened, [["https://e
 
 check("it reads the system's Reduce Motion", [one.value("reduceMotion"), (reduced = true, one.value("reduceMotion"))], ["0", "1"]);
 check("and no other value", one.value("pasteboard"), null);
+
+// Pictures a guest's ImageIO decoded (a `CGImage`): their bytes come with the
+// frame that first shows them, which is drawn once they are decoded, whole
+// and in order, and each is let go when the guest lets go of it.
+const { createRasterHost } = await import("./hot/runtime/raster.js");
+const bytesOf = (...parts) => parts.flat();
+const field = (number, bytes) => bytesOf((number << 3 | 2) < 128 ? [number << 3 | 2] : [(number << 3 | 2) & 127 | 128, number >> 4], [bytes.length], bytes);
+const words = (text) => [...encoder.encode(text)];
+// tree.proto: Patch.ops = 1 { path = 1, node = 2 }, Node { kind = 1, src = 16, params = 24 { key = 1, value = 2 } }.
+const frameOf = (source, data) => bytesOf(field(1, bytesOf(field(1, words("n")), field(2, bytesOf([1 << 3, 7], field(16, words(source)),
+  data ? field(24, bytesOf(field(1, words("imageData")), field(2, words(data)))) : [])))));
+const decodes = [];
+let closed = 0;
+globalThis.createImageBitmap = () => new Promise((resolve, reject) => decodes.push({ resolve: () => resolve({ width: 4, height: 2, close() { closed += 1; } }), reject }));
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: {} } });
+globalThis.OffscreenCanvas = class { getContext() { return {}; } };
+globalThis.getComputedStyle ??= () => ({});
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+async function picturesGuest() {
+  const drawn = [];
+  const bridge = new Proxy({ applyPatch: (bytes) => drawn.push(bytes) }, { get: (own, key) => own[key] ?? (() => {}) });
+  const made = await guest("example.pictures", { webGPUHost: async () => ({ bridge, unmount() {} }) });
+  return { ...made, drawn, frame: (source, data) => made.render(frameOf(source, data)) };
+}
+const artist = await picturesGuest();
+const raster = createRasterHost();
+const [blue, orange] = ["isomer-image://cg-a-1", "isomer-image://cg-a-2"];
+artist.frame(blue, "AAEC");
+check("a frame waits for its picture", [artist.drawn.length, decodes.length], [0, 1]);
+artist.frame("star");
+artist.frame(orange, "AwQ=");
+check("those after it wait too", artist.drawn.length, 0);
+decodes[1].resolve();
+await settle();
+check("one decoded first overtakes none", artist.drawn.length, 0);
+decodes[0].resolve();
+await settle();
+check("they are drawn in order", artist.drawn.map((bytes) => decoder.decode(bytes).match(/cg-a-\d|star/)[0]), ["cg-a-1", "star", "cg-a-2"]);
+check("with the picture there at once", raster.imageInfo(orange, true), { state: 1, width: 4, height: 2 });
+check("the tree keeps none of its bytes", artist.tree(), { k: "image", src: orange });
+artist.command("releaseImage", orange);
+check("a picture let go of stays for the frame that shows it", closed, 0);
+artist.frame("star");
+check("and goes with the next", [artist.drawn.length, closed], [4, 1]);
+artist.command("releaseImage", "isomer-image://another's");
+artist.frame(orange, "AwQ=");
+decodes[2].reject(new Error("no picture"));
+await settle();
+check("one that can't be decoded holds no frame up", artist.drawn.length, 5);
+artist.frame(blue, "AAEC");
+artist.stop();
+decodes[3].resolve();
+await settle();
+check("a stopped guest draws no more and keeps no picture", [artist.drawn.length, closed], [5, 3]);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

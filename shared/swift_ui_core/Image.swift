@@ -296,6 +296,7 @@ extension Image: _PrimitiveView {
             fit: contentMode != .fill
         ))
         node.opacity = ctx.env.opacity
+        node.imageHandle = handle
         if interpolation == Interpolation.none { node.imageInterpolation = "none" }
         if renderingMode == .template { node.imageTint = ctx.env.foregroundColor }
         return node

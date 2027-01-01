@@ -61,6 +61,44 @@ export function registerImageBytes(source, bytes) {
   if (bytes && bytes.length) registeredImages.set(source, URL.createObjectURL(new Blob([bytes])));
 }
 
+// Registered pictures decoded before anything draws them: their source -> the
+// decoded picture, and the image caches that took it (createRasterHost's).
+const decodedImages = new Map();
+
+/** Registers a picture and decodes it, so that the first frame that shows it
+ *  draws it: `bitmap` for the renderers that draw on a canvas, else for an
+ *  `<img>`. Bytes the browser can't decode are left to whoever draws them. */
+export async function decodeImage(source, bytes, bitmap) {
+  releaseImage(source);
+  registerImageBytes(source, bytes);
+  const url = registeredImages.get(source);
+  if (!url) return;
+  const ready = { picture: null, caches: new Set() };
+  decodedImages.set(source, ready);
+  try {
+    if (bitmap) {
+      const picture = await createImageBitmap(new Blob([bytes]));
+      if (decodedImages.get(source) === ready) ready.picture = picture;
+      else picture.close();
+    } else {
+      // Held, so that the browser keeps it decoded.
+      ready.picture = new Image();
+      ready.picture.src = url;
+      await ready.picture.decode();
+    }
+  } catch { /* drawn as any other source, or not at all */ }
+}
+
+/** Forgets a picture (`decodeImage`) that no frame shows any more. */
+export function releaseImage(source) {
+  registerImageBytes(source, null);
+  const ready = decodedImages.get(source);
+  if (!ready) return;
+  decodedImages.delete(source);
+  for (const images of ready.caches) images.delete(source);
+  ready.picture?.close?.();
+}
+
 export function resolveImageSource(src) {
   return registeredImages.get(src) || src;
 }
@@ -74,6 +112,12 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
     if (!entry) {
       entry = { state: 0, width: 0, height: 0, bitmap: null };
       images.set(src, entry);
+      const ready = decodedImages.get(src);
+      ready?.caches.add(images);
+      if (ready?.picture?.close) {
+        const bitmap = ready.picture;
+        return Object.assign(entry, { state: 1, width: bitmap.width, height: bitmap.height, bitmap });
+      }
       loadImage(src, isRemote, entry);
     }
     return entry;

@@ -5,6 +5,15 @@ load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 
 package(default_visibility = ["//visibility:public"])
 
+# ImageIO, which the core draws a `CGImage` with: Isomer's, but on an Apple
+# platform (a feature compiled there), whose own it is. A guest that imports
+# it is compiled against `slim_image_io` too, the same module.
+IMAGE_IO = select({
+    "@platforms//os:ios": [],
+    "@platforms//os:macos": [],
+    "//conditions:default": [":slim_image_io"],
+})
+
 # A slim `SwiftUI` module for the hot-reload / wasm-feature reactors: the shared
 # core plus the pluggable renderers MINUS MetalRenderer — no swift_ffi / gpu /
 # map. A reactor binds `SwiftUIRenderer`, which serializes the tree and hands
@@ -38,7 +47,7 @@ swift_library(
     }),
     module_name = "HotBridge",
     swiftc_inputs = ["//wasm/libraries/swift_ui:hot_exports"],
-    deps = [":hot_swift_ui"] + select({
+    deps = [":hot_swift_ui"] + IMAGE_IO + select({
         # Natively (a host-configuration analysis, or apple/compiled): the
         # host callbacks' C struct (apple/libraries/native_runtime).
         "@platforms//os:wasi": [],
@@ -129,7 +138,7 @@ swift_library(
         ":slim_foundation",
         ":slim_isomer_swift_ui",
         ":slim_uniform_type_identifiers",
-    ],
+    ] + IMAGE_IO,
 )
 
 # `SwiftUI` as a page or a Shaker project imports it: the façade over the
@@ -160,6 +169,7 @@ swift_library(
         ("foundation", "//:foundation"),
         ("isomer_network_host", "//shared/isomer_network_host"),
         ("isomer_swift_ui", "//shared/isomer_swift_ui"),
+        ("image_io", "@swiftpkg_isomer//:ImageIO"),
         ("uniform_type_identifiers", "//frameworks/uniform_type_identifiers"),
         ("for_core", "//frameworks:for_core"),
     ]

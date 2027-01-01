@@ -58,8 +58,13 @@ public enum _ImageIOHost {
 
     private static let counter = Atomic<Int>(0)
 
+    /// What every picture's source begins with after `cg-`: a guest's own
+    /// word, where its host draws other guests' pictures too (the hot
+    /// bridge's), whose counters start at the same number.
+    nonisolated(unsafe) public static var scope = ""
+
     static func nextSource() -> String {
-        "isomer-image://cg-\(counter.add(1, ordering: .relaxed).newValue)"
+        "isomer-image://cg-\(scope)\(counter.add(1, ordering: .relaxed).newValue)"
     }
 }
 
