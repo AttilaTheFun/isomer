@@ -168,11 +168,20 @@ func pictureSize(_ own: CGSize, scaling: ImageScaling, offered: ProposedSize) ->
 
 /// Whether `node` is a picture (through single-child wrappers) that keeps its
 /// proportions: it may take less than its share of a stack, or more.
-private func keepsProportions(_ node: RenderNode) -> Bool {
+/// Remembered for the pass, beside `isFlexible`'s answers (each look at a
+/// node's kind copies it).
+private func keepsProportions(_ node: RenderNode, pass: Int) -> Bool {
+    if node.flexibleInPass != pass {
+        node.flexibleInPass = pass
+        node.flexibleKnown = 0
+    }
+    if node.flexibleKnown & 64 != 0 { return node.flexibleKnown & 128 != 0 }
     var current = node
     while case .box = current.kind, current.children.count == 1 { current = current.children[0] }
-    if case .image(_, _, true, let scaling) = current.kind { return scaling != .stretch }
-    return false
+    var answer = false
+    if case .image(_, _, true, let scaling) = current.kind { answer = scaling != .stretch }
+    node.flexibleKnown |= answer ? 192 : 64
+    return answer
 }
 
 /// Set while a node is measured when its answer depends on more than its
@@ -549,7 +558,7 @@ private func measureStack(
             // Pictures that keep their proportions first: what they leave, or
             // take beyond their share, changes what the others share.
             var others = flexibleIndices.count
-            for i in flexibleIndices where keepsProportions(node.children[i]) {
+            for i in flexibleIndices where keepsProportions(node.children[i], pass: ctx.generation) {
                 let share = leftover / CGFloat(others)
                 let childProposal = axis == .horizontal
                     ? ProposedSize(width: share, height: proposedCross)
@@ -559,7 +568,7 @@ private func measureStack(
                 others -= 1
             }
             let share = leftover / CGFloat(max(1, others))
-            for i in flexibleIndices where others == flexibleIndices.count || !keepsProportions(node.children[i]) {
+            for i in flexibleIndices where others == flexibleIndices.count || !keepsProportions(node.children[i], pass: ctx.generation) {
                 let childProposal = axis == .horizontal
                     ? ProposedSize(width: share, height: proposedCross)
                     : ProposedSize(width: proposedCross, height: share)

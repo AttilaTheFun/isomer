@@ -673,7 +673,8 @@ package final class RenderNode {
     var measuredAxis = StackAxis.vertical
     var measuredSize = CGSize.zero
     /// Whether a stack stretches it, along each axis asked in the pass
-    /// (`isFlexible`): two bits an axis, asked and yes.
+    /// (`isFlexible`), and whether it is a picture of its own proportions
+    /// (`keepsProportions`): two bits an axis and two for that, asked and yes.
     var flexibleInPass = 0
     var flexibleKnown: UInt8 = 0
 
