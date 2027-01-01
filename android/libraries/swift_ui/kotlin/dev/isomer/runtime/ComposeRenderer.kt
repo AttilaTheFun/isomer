@@ -1091,12 +1091,12 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // `.firstTextBaseline`, `.lastTextBaseline`: how far down each child's
         // line of text is. One without text stands on it.
         val line = when (j.params.str("alignBaseline")) { "first" -> FirstBaseline; "last" -> LastBaseline; else -> null }
-        val lines = line?.let { guide ->
+        val depths = line?.let { guide ->
             placeables.map { pl -> pl?.let { p -> p[guide].takeIf { it != AlignmentLine.Unspecified } ?: p.height } ?: 0 }
         }
-        val above = lines?.maxOrNull() ?: 0
-        val content = if (lines == null) placeables.maxOfOrNull { it?.height ?: 0 } ?: 0
-            else above + (lines.indices.maxOfOrNull { (placeables[it]?.height ?: 0) - lines[it] } ?: 0)
+        val above = depths?.maxOrNull() ?: 0
+        val content = if (depths == null) placeables.maxOfOrNull { it?.height ?: 0 } ?: 0
+            else above + (depths.indices.maxOfOrNull { (placeables[it]?.height ?: 0) - depths[it] } ?: 0)
         val height = content.coerceIn(constraints.minHeight, constraints.maxHeight)
         val beyond = placeables.sumOf { it?.width ?: 0 } + gaps - width
         layout(width, height) {
@@ -1104,7 +1104,7 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             for (i in 0 until count) {
                 val pl = placeables[i] ?: continue
                 val y = when {
-                    lines != null -> (height - content) / 2 + above - lines[i]
+                    depths != null -> (height - content) / 2 + above - depths[i]
                     vertical == "top" -> 0
                     vertical == "bottom" -> height - pl.height
                     else -> (height - pl.height) / 2
