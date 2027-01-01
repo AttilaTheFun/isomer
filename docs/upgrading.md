@@ -865,6 +865,9 @@ own changes, and this page gathers them.
   own, or scroll both ways, if all of it is to be seen. (On Android that is a
   picture or text of its own size: a `.frame` there still shrinks to the
   scroll view.)
+- **`.clipShape(Circle())` cuts a circle in any frame,** the largest it holds, in
+  the middle, as in SwiftUI. In a frame that isn't square it cut a capsule: use
+  `Capsule()` for that. What lies in the circle keeps its own corners.
 - **A view with an `.aspectRatio` no longer asks for the height that is left,**
   on the web and Android: its width decides it. And `.fixedSize()` no longer
   grows on its axis. A background behind one may be lower than it was.
