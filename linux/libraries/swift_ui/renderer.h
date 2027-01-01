@@ -147,6 +147,11 @@ int iso_drain_images(void);    // decode any downloaded remote images (main thre
 // forgotten when the app's last reference goes (main thread, both).
 void iso_register_image(const char* source, int source_len, const unsigned char* bytes, int len);
 void iso_forget_image(const char* source, int source_len);
+// A thumbnail decoded now, on the thread that asks: no larger than `most` on
+// its longest side, turned upright from EXIF orientation `turn`. Drawn by its
+// source key, and forgotten as above. 0 where the bytes don't decode.
+int iso_decode_thumbnail(const char* source, int source_len, const unsigned char* bytes, int len,
+                         int most, int turn, int* out_width, int* out_height);
 
 // --- Native host views (form controls) ----------------------------------
 

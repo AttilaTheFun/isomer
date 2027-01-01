@@ -464,9 +464,9 @@ package func nativeStart(host: any AndroidHost, renderer: String, width: Double,
         installMainExecutorHook()
         Runtime.shared.displayScale = host.displayScale()
         // ImageIO decodes on whatever thread asks (the host's JNI attaches it).
-        _ImageIOHost.decode = { source, bytes, maxPixelSize, transform in
+        _ImageIOHost.decode = { source, bytes, maxPixelSize, orientation in
             guard let info = androidHost?.decodeImage(
-                source: source, bytes: bytes, maxPixelSize: Int32(maxPixelSize), transform: transform),
+                source: source, bytes: bytes, maxPixelSize: Int32(maxPixelSize), transform: orientation > 1),
                 info.state == 1 else { return nil }
             return (Int(info.width), Int(info.height))
         }

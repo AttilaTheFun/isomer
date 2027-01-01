@@ -1,0 +1,22 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# What ImageIO makes of a picture on Linux: thumbnails at the size asked for,
+# upright from every EXIF orientation, drawn so, and kept as small as they
+# are. The app is the test, as in //isomer/tests/linux_main_queue.
+swift_test(
+    name = "linux_thumbnails_test",
+    size = "small",
+    srcs = ["ThumbnailsApp.swift"],
+    copts = ["-parse-as-library"],
+    discover_tests = False,
+    env = {
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "SDL_VIDEODRIVER": "offscreen",
+    },
+    module_name = "ThumbnailsApp",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "@isomer//linux/libraries/image_io",
+        "@isomer//linux/libraries/swift_ui",
+    ],
+)

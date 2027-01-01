@@ -49,10 +49,11 @@ public final class CGImage: @unchecked Sendable {
 /// How ImageIO reaches the host (installed by the portable SwiftUI at start).
 public enum _ImageIOHost {
     /// Decode `bytes` for `source`, no larger than `maxPixelSize` on its
-    /// longest side (0: whole), turned upright when `transform`; returns the
+    /// longest side (0: whole), turned upright from the EXIF `orientation`
+    /// they are stored in (1: as they are); returns the
     /// decoded size, or nil when this host decodes at the first draw.
     /// Called on whatever thread asked for the thumbnail.
-    nonisolated(unsafe) public static var decode: (@Sendable (_ source: String, _ bytes: [UInt8], _ maxPixelSize: Int, _ transform: Bool) -> (width: Int, height: Int)?)?
+    nonisolated(unsafe) public static var decode: (@Sendable (_ source: String, _ bytes: [UInt8], _ maxPixelSize: Int, _ orientation: Int) -> (width: Int, height: Int)?)?
     /// Forget what was decoded for `source`.
     nonisolated(unsafe) public static var release: (@Sendable (_ source: String) -> Void)?
 
@@ -131,7 +132,7 @@ public func CGImageSourceCreateImageAtIndex(_ source: CGImageSource, _ index: In
 
 func _makeImage(_ bytes: [UInt8], header: _ImageHeader, maxPixelSize: Int, transform: Bool) -> CGImage? {
     let source = _ImageIOHost.nextSource()
-    if let decode = _ImageIOHost.decode, let size = decode(source, bytes, maxPixelSize, transform) {
+    if let decode = _ImageIOHost.decode, let size = decode(source, bytes, maxPixelSize, transform ? header.orientation : 1) {
         return CGImage(width: size.width, height: size.height, source: source, pendingBytes: nil)
     }
     // Decoded by the host at the first draw: its size is the one asked for.

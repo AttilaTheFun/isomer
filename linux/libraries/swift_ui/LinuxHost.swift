@@ -342,10 +342,24 @@ package func linuxMakeHost() -> HostBridge {
     return renderer
 }
 
-/// An ImageIO picture goes from `host`, its bytes and its texture, with the
-/// app's last reference to it: on any thread, while both are the main one's.
-private func releasePictures(from host: HostBridge) {
+/// How ImageIO reaches `host`. A thumbnail is decoded and made small on the
+/// thread that asks for it; a whole picture at its first draw. Either goes,
+/// its bytes and its texture, with the app's last reference to it: on any
+/// thread, while both are the main one's.
+private func connectImageIO(to host: HostBridge) {
     nonisolated(unsafe) let host = host
+    _ImageIOHost.decode = { source, bytes, maxPixelSize, orientation in
+        guard maxPixelSize > 0 || orientation > 1 else { return nil }
+        var width: Int32 = 0, height: Int32 = 0
+        var decoded: Int32 = 0
+        withUTF8Pointer(source) { ptr, length in
+            decoded = bytes.withUnsafeBufferPointer {
+                iso_decode_thumbnail(ptr, length, $0.baseAddress, Int32($0.count),
+                                     Int32(clamping: maxPixelSize), Int32(orientation), &width, &height)
+            }
+        }
+        return decoded == 1 ? (Int(width), Int(height)) : nil
+    }
     _ImageIOHost.release = { source in
         DispatchQueue.main.async { host.registerImage(source, bytes: []) }
     }
@@ -387,7 +401,7 @@ enum LinuxApp {
         iso_window_size(&width, &height)
 
         let host = linuxMakeHost()
-        releasePictures(from: host)
+        connectImageIO(to: host)
         MainActor.assumeIsolated {
             Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0)
             Runtime.shared.start(host: host, width: width, height: height)

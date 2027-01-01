@@ -66,13 +66,15 @@ typedef struct {
 // It is kept as it came, and its pixels (stb's, straight alpha) only until
 // iso_rasterize has handed them over, or for as long as they are among the
 // last ISO_MAX_DECODED bytes: the renderer that draws keeps its own texture,
-// and pixels asked for again are decoded again.
+// and pixels asked for again are decoded again. A thumbnail that is smaller
+// than the bytes it came from is kept as its pixels instead.
 #define ISO_MAX_DECODED (64 << 20)
 typedef struct {
   char *key;
   char *path;              // a bundled asset's file
   unsigned char *encoded;  // or the bytes that came
   int len;
+  int most, turn;          // drawn no larger than this (0: whole), and its EXIF orientation
   unsigned char *rgba;
   int w, h;
   int status;    // 0 loading, 1 ready, 2 failed
@@ -776,9 +778,11 @@ static void writePNG(FILE* f, const unsigned char* rgba, int w, int h) {
 }
 
 static void giveBackLargeRaster(void);
+static void takeThumbnails(void);
 
 void iso_end_frame(void) {
   giveBackLargeRaster();
+  takeThumbnails();
   // Debug capture (off unless ISO_SHOT names a path): dump the just-rendered
   // back buffer as a binary PPM, overwriting each frame so the file always
   // holds the latest frame. Used to verify the GL MetalRenderer where the
@@ -1134,7 +1138,7 @@ static ImageEntry *findImage(const char *key) {
 }
 
 static void dropPixels(ImageEntry *e) {
-  if (!e->rgba) return;
+  if (!e->rgba || (!e->encoded && !e->path)) return;
   stbi_image_free(e->rgba);
   e->rgba = NULL;
   g.decoded -= (size_t)e->w * e->h * 4;
@@ -1142,11 +1146,15 @@ static void dropPixels(ImageEntry *e) {
 
 static void dropImage(ImageEntry *e) {
   dropPixels(e);
+  stbi_image_free(e->rgba);  // (a thumbnail's own)
+  e->rgba = NULL;
   free(e->encoded);
   free(e->path);
   e->encoded = NULL;
   e->path = NULL;
   e->len = 0;
+  e->most = 0;
+  e->turn = 1;
 }
 
 static ImageEntry *putImage(const char *key, int w, int h, int status) {
@@ -1161,6 +1169,7 @@ static ImageEntry *putImage(const char *key, int w, int h, int status) {
     e = &g.images[g.imageCount++];
     memset(e, 0, sizeof(*e));
     e->key = dupstr(key, -1);
+    e->turn = 1;
   }
   e->w = w;
   e->h = h;
@@ -1177,6 +1186,65 @@ static void holdPixels(ImageEntry *e, unsigned char *px) {
     if (&g.images[i] != e) dropPixels(&g.images[i]);
 }
 
+// The size of a `w` by `h` picture stored in EXIF orientation `turn`, upright
+// and no larger than `most` on its longest side (ImageIO.swift's arithmetic).
+static void pictureSize(int w, int h, int most, int turn, int *outW, int *outH) {
+  int uw = turn >= 5 ? h : w, uh = turn >= 5 ? w : h;
+  int longest = uw > uh ? uw : uh;
+  if (most > 0 && longest > most) {
+    uw = (int)fmax(1, (double)((long long)uw * most / longest));
+    uh = (int)fmax(1, (double)((long long)uh * most / longest));
+  }
+  *outW = uw;
+  *outH = uh;
+}
+
+// Pixels (taken over) turned upright and scaled down, each new one the mean
+// of those it covers, weighed by their alpha.
+static unsigned char *fitPixels(unsigned char *px, int w, int h, int most, int turn, int *outW, int *outH) {
+  int uw, uh;
+  pictureSize(w, h, most, turn, &uw, &uh);
+  *outW = uw;
+  *outH = uh;
+  if (turn <= 1 && uw == w && uh == h) return px;
+  int fw = turn >= 5 ? uh : uw, fh = turn >= 5 ? uw : uh;  // the size as stored
+  unsigned char *out = (unsigned char *)malloc((size_t)uw * uh * 4);
+  for (int y = 0; out && y < fh; y++) {
+    int y0 = (int)((long long)y * h / fh), y1 = (int)((long long)(y + 1) * h / fh);
+    if (y1 <= y0) y1 = y0 + 1;
+    for (int x = 0; x < fw; x++) {
+      int x0 = (int)((long long)x * w / fw), x1 = (int)((long long)(x + 1) * w / fw);
+      if (x1 <= x0) x1 = x0 + 1;
+      unsigned long long sum[4] = {0, 0, 0, 0};
+      for (int sy = y0; sy < y1; sy++) {
+        const unsigned char *p = px + ((size_t)sy * w + x0) * 4;
+        for (int sx = x0; sx < x1; sx++, p += 4) {
+          sum[0] += p[0] * p[3];
+          sum[1] += p[1] * p[3];
+          sum[2] += p[2] * p[3];
+          sum[3] += p[3];
+        }
+      }
+      int ux = x, uy = y;  // where it goes, upright
+      switch (turn) {
+        case 2: ux = uw - 1 - x; break;
+        case 3: ux = uw - 1 - x; uy = uh - 1 - y; break;
+        case 4: uy = uh - 1 - y; break;
+        case 5: ux = y; uy = x; break;
+        case 6: ux = uw - 1 - y; uy = x; break;
+        case 7: ux = uw - 1 - y; uy = uh - 1 - x; break;
+        case 8: ux = y; uy = uh - 1 - x; break;
+      }
+      unsigned char *q = out + ((size_t)uy * uw + ux) * 4;
+      unsigned long long n = (unsigned long long)(x1 - x0) * (y1 - y0), a = sum[3];
+      for (int i = 0; i < 3; i++) q[i] = a ? (unsigned char)((sum[i] + a / 2) / a) : 0;
+      q[3] = (unsigned char)((a + n / 2) / n);
+    }
+  }
+  stbi_image_free(px);
+  return out;
+}
+
 // A picture from its encoded bytes (taken over, freed with it): failed if
 // they don't decode.
 static void putEncodedImage(const char *key, unsigned char *bytes, int len) {
@@ -1190,6 +1258,58 @@ static void putEncodedImage(const char *key, unsigned char *bytes, int len) {
   e->encoded = bytes;
   e->len = len;
   holdPixels(e, px);
+}
+
+// Thumbnails decoded on the thread that asked for them, until the main one,
+// whose pictures these are, next looks for a picture.
+typedef struct Thumbnail {
+  struct Thumbnail *next;
+  char *key;
+  unsigned char *encoded, *rgba;
+  int len, most, turn, w, h;
+} Thumbnail;
+static Thumbnail *g_thumbnails = NULL;
+static pthread_mutex_t g_thumbnailsMutex = PTHREAD_MUTEX_INITIALIZER;
+
+int iso_decode_thumbnail(const char *source, int source_len, const unsigned char *bytes, int len,
+                         int most, int turn, int *out_width, int *out_height) {
+  int w, h, ch;
+  unsigned char *px = stbi_load_from_memory(bytes, len, &w, &h, &ch, 4);
+  if (px) px = fitPixels(px, w, h, most, turn, &w, &h);
+  if (!px) return 0;
+  Thumbnail *t = (Thumbnail *)calloc(1, sizeof(Thumbnail));
+  *t = (Thumbnail){NULL, dupstr(source, source_len), NULL, px, len, most, turn, w, h};
+  if ((size_t)w * h * 4 > (size_t)len) {
+    t->encoded = (unsigned char *)malloc(len);
+    memcpy(t->encoded, bytes, len);
+  }
+  *out_width = w;
+  *out_height = h;
+  pthread_mutex_lock(&g_thumbnailsMutex);
+  t->next = g_thumbnails;
+  g_thumbnails = t;
+  pthread_mutex_unlock(&g_thumbnailsMutex);
+  return 1;
+}
+
+static void takeThumbnails(void) {
+  pthread_mutex_lock(&g_thumbnailsMutex);
+  Thumbnail *t = g_thumbnails;
+  g_thumbnails = NULL;
+  pthread_mutex_unlock(&g_thumbnailsMutex);
+  while (t) {
+    ImageEntry *e = putImage(t->key, t->w, t->h, 1);
+    e->encoded = t->encoded;
+    e->len = t->len;
+    e->most = t->most;
+    e->turn = t->turn;
+    if (e->encoded) holdPixels(e, t->rgba);
+    else e->rgba = t->rgba;
+    Thumbnail *next = t->next;
+    free(t->key);
+    free(t);
+    t = next;
+  }
 }
 
 // Resolve a bundled asset name to a file path via the Bazel runfiles tree.
@@ -1265,6 +1385,10 @@ int iso_image_info(const char *source, int source_len, int is_remote,
                    double *out_width, double *out_height) {
   char *key = dupstr(source, source_len);
   ImageEntry *e = findImage(key);
+  if (!e) {
+    takeThumbnails();
+    e = findImage(key);
+  }
   if (e) {
     *out_width = e->w;
     *out_height = e->h;
@@ -1863,6 +1987,7 @@ void iso_register_image(const char *source, int source_len, const unsigned char 
 }
 
 void iso_forget_image(const char *source, int source_len) {
+  takeThumbnails();
   char *key = dupstr(source, source_len);
   for (int i = 0; i < g.imageCount; i++) {
     ImageEntry *e = &g.images[i];
@@ -2204,6 +2329,7 @@ static int rasterImage(const char *spec, int *outLen) {
     int w, h, ch;
     unsigned char *px = e->path ? stbi_load(e->path, &w, &h, &ch, 4)
                                 : stbi_load_from_memory(e->encoded, e->len, &w, &h, &ch, 4);
+    if (px) px = fitPixels(px, w, h, e->most, e->turn, &w, &h);
     if (!px) return 0;
     if (w != e->w || h != e->h) {  // (an asset's file, replaced)
       stbi_image_free(px);
