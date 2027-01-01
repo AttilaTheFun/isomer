@@ -240,6 +240,17 @@ js_test(
     entry_point = "filled_frames_test.mjs",
 )
 
+# The address a picture is asked at, with a space in it or a comma at its end.
+js_test(
+    name = "picture_address_test",
+    size = "small",
+    data = [
+        "fake_page.mjs",
+        ":modules",
+    ],
+    entry_point = "picture_address_test.mjs",
+)
+
 # `Circle` in frames that are square and that aren't.
 js_test(
     name = "circle_test",

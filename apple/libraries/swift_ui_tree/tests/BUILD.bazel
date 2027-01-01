@@ -37,7 +37,8 @@ swift_test(
 )
 
 # The system's own fields: a SecureField's text hidden, a disabled field's
-# shown and closed to typing; and a joined text's sizes. The iPhone's run in the examples' Storybook
+# shown and closed to typing; a joined text's sizes; and a picture's, whatever
+# dots an inch its file names. The iPhone's run in the examples' Storybook
 # (storybook_hosted_ios_test).
 filegroup(
     name = "field_host_checks",
@@ -54,6 +55,7 @@ swift_test(
     package_name = "isomer",
     srcs = [
         "FieldHostTests.swift",
+        "PictureDotsTests.swift",
         ":field_host_checks",
     ],
     linkopts = [

@@ -193,6 +193,9 @@ final class RenderPass {
     /// Valid only while drawing a control's plain label on its opaque fill.
     var controlLabel: (node: RenderNode, fill: HostColor)?
     var pageReports: [() -> Void] = []
+    /// The innermost box with rounded corners that cuts what is drawn: where
+    /// a picture's own corners are rounded.
+    var roundedClip: CGRect?
     /// The host drawn to: the platform's, or it through a `_FadingHost`
     /// while a faded subtree (`.opacity`) is drawn.
     private(set) var host: HostBridge
@@ -3436,6 +3439,9 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // or shadow alone must leave its foreground untouched.
         let clipped = node.clipsContent
         if clipped { host.pushClip(node.frame, cornerRadius: node.cornerRadius) }
+        let outerRounded = pass.roundedClip
+        if clipped, node.cornerRadius > 0 { pass.roundedClip = node.frame }
+        defer { pass.roundedClip = outerRounded }
         let masked = node.mask.first?.frame
         if let masked { host.pushClip(masked, cornerRadius: Double(node.mask.first?.cornerRadius ?? 0)) }
         // A ViewThatFits draws only the candidate its layout chose.
@@ -3551,23 +3557,29 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             host.strokeRect(node.frame, cornerRadius: radius, lineWidth: lineWidth, color: color)
         }
 
-    case .image(let source, let isRemote, _, let fit):
+    case .image(let source, let isRemote, let resizable, let scaling):
         switch pass.imageInfo(source, isRemote: isRemote) {
-        case .ready(let intrinsic):
-            let dest = fit
-                ? aspectFitRect(intrinsic, in: node.frame)
-                : aspectFillRect(intrinsic, in: node.frame)
+        case .ready(let pixels):
+            let intrinsic = CGSize(width: pixels.width / node.pixelsPerPoint, height: pixels.height / node.pixelsPerPoint)
+            // Its own frame is its size already, but where a host has given
+            // it another (a tab's icon). What spills over a frame shows,
+            // unless a `.clipped()` or a rounded corner around it cuts it.
+            let size = resizable
+                ? pictureSize(intrinsic, scaling: scaling, offered: ProposedSize(width: node.frame.width, height: node.frame.height))
+                : intrinsic
+            let dest = alignedRect(size: size, container: node.frame, alignment: .center)
+            let clip = node.imageCornerRadius > 0 ? pass.roundedClip ?? node.frame : dest
             if let tint = node.imageTint {
                 // A template: the picture's shape in its colour.
                 host.drawImage(
-                    source, isRemote: isRemote, in: dest, clip: node.frame,
+                    source, isRemote: isRemote, in: dest, clip: clip,
                     cornerRadius: node.imageCornerRadius, opacity: node.opacity, tint: tint.hostColor)
             } else {
                 host.drawImage(
                     source,
                     isRemote: isRemote,
                     in: dest,
-                    clip: node.frame,
+                    clip: clip,
                     cornerRadius: node.imageCornerRadius,
                     opacity: node.opacity
                 )
@@ -3892,29 +3904,6 @@ private func shapeRadius(_ kind: ShapeKind, frame: CGRect) -> CGFloat {
         return 0
     }
 }
-
-func aspectFitRect(_ intrinsic: CGSize, in frame: CGRect) -> CGRect {
-    guard intrinsic.width > 0, intrinsic.height > 0, frame.width > 0, frame.height > 0 else {
-        return frame
-    }
-    let scale = min(frame.width / intrinsic.width, frame.height / intrinsic.height)
-    let size = CGSize(width: intrinsic.width * scale, height: intrinsic.height * scale)
-    return alignedRect(size: size, container: frame, alignment: .center)
-}
-
-/// The smallest rect covering `frame` at the image's aspect ratio (it may
-/// overflow `frame`; the host clips it). Mirrors `.scaledToFill()`.
-func aspectFillRect(_ intrinsic: CGSize, in frame: CGRect) -> CGRect {
-    guard intrinsic.width > 0, intrinsic.height > 0, frame.width > 0, frame.height > 0 else {
-        return frame
-    }
-    let scale = max(frame.width / intrinsic.width, frame.height / intrinsic.height)
-    let size = CGSize(width: intrinsic.width * scale, height: intrinsic.height * scale)
-    return alignedRect(size: size, container: frame, alignment: .center)
-}
-
-
-
 
 /// What a text was measured as (`Runtime.cachedMeasure`).
 struct _MeasureKey: Hashable {

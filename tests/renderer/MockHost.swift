@@ -39,7 +39,8 @@ final class StubHost: HostBridge {
     func measureText(_ text: String, fontSize: Double, weight: Int, wrapWidth: Double?) -> CGSize {
         CGSize(width: fontSize * 0.6 * Double(text.count), height: textHeight?(text, fontSize) ?? fontSize * 1.3)
     }
-    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(CGSize(width: 1, height: 1)) }
+    func imageInfo(_ source: String, isRemote: Bool) -> ImageStatus { .ready(imageSize) }
+    var imageSize = CGSize(width: 1, height: 1)
     /// The host's settings, by `hostValue`'s keys.
     var values: [String: String] = [:]
     func hostValue(_ key: String) -> String? { values[key] }
@@ -78,9 +79,11 @@ final class StubHost: HostBridge {
         }
     }
     var onImageClip: ((CGRect) -> Void)?
+    var onImagePlace: ((String, CGRect, CGRect) -> Void)?
     var onImage: ((String) -> Void)?
     func drawImage(_ source: String, isRemote: Bool, in dest: CGRect, clip: CGRect, cornerRadius: Double, opacity: Double) {
         onImageClip?(clip)
+        onImagePlace?(source, dest, clip)
         onImage?(source)
     }
     var onClip: ((CGRect) -> Void)?

@@ -68,7 +68,7 @@ package final class RenderNode {
         case divider
         /// Clipping scroll container (single child = content).
         case scroll(StackAxis)
-        case image(source: String, isRemote: Bool, resizable: Bool, fit: Bool)
+        case image(source: String, isRemote: Bool, resizable: Bool, scaling: ImageScaling)
         case textField(placeholder: String)
         case slider
         case gradient(ShapeKind, GradientPaint)
@@ -165,6 +165,9 @@ package final class RenderNode {
     var aspectFill = false
     /// `Image.interpolation(.none)`: hosts draw the image without smoothing.
     var imageInterpolation: String?
+    /// A picture's pixels to a point (`Image(_:scale:label:)`,
+    /// `AsyncImage(url:scale:)`): its own size is its pixels divided by it.
+    var pixelsPerPoint: CGFloat = 1
     /// `Image.renderingMode(.template)`: the colour hosts fill the image's
     /// shape with (param "template").
     var imageTint: Color?

@@ -166,6 +166,19 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 
 ## The web (T2)
 
+- **A `.scaledToFill()` picture with no frame around it** takes its share of a
+  stack here and on Android; SwiftUI counts all of what it covers, so what is
+  beside it moves out. In Safari and Firefox what is beyond its share is cut
+  (they take no `overflow: visible` on an image). And a `.scaledToFit()`
+  picture above one that stretches takes the height it wants, not half.
+- **A picture much larger than the screen, on Android,** is decoded at a half
+  or a quarter of its pixels, to save memory. Without `.resizable()` it is then
+  that much smaller than in SwiftUI.
+- **A `.frame(width:height:)` larger than the room there is, on Android,**
+  shrinks to it; SwiftUI keeps its size and centres it over the edges, as the
+  other platforms do. (A picture of its own size is right there.)
+- **A `VStack` taller than its frame** starts at the frame's top here and on
+  Android, and runs over its bottom; SwiftUI centres it, over both.
 - **The web's fastbuild overflows the stack** (the Storybook's: "RangeError: Maximum call stack size exceeded", a
   WebAssembly native stack overflow, in FlatTreeEncoder's flatten); `-c
   opt` builds work and are what ships.

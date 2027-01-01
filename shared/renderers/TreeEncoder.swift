@@ -1728,10 +1728,10 @@ package final class FlatTreeEncoder {
             if !scrollParams.isEmpty { out.params = scrollParams }
         case .spacer(let minLength):
             if let minLength { out.min = Double(minLength) }
-        case .image(_, let isRemote, let resizable, let fit):
+        case .image(_, let isRemote, let resizable, let scaling):
             out.remote = isRemote
             out.resizable = resizable
-            out.fit = fit
+            out.fit = scaling != .fill
         default:
             break
         }
@@ -1909,6 +1909,12 @@ package final class FlatTreeEncoder {
         }
         if let ratio = node.aspectRatio {
             out.params = (out.params ?? []) + [("aspect", formatNumber(Double(ratio))), ("aspectMode", node.aspectFill ? "fill" : "fit")]
+        }
+        if case .image(_, _, true, .stretch) = node.kind {
+            out.params = (out.params ?? []) + [("stretch", "1")]
+        }
+        if node.pixelsPerPoint != 1 {
+            out.params = (out.params ?? []) + [("perPoint", formatNumber(Double(node.pixelsPerPoint)))]
         }
         if let interpolation = node.imageInterpolation {
             out.params = (out.params ?? []) + [("interp", interpolation)]
@@ -2336,6 +2342,10 @@ package final class FlatTreeEncoder {
             // Shapes fill their proposed space (a fixed frame cancels below).
             w = true
             h = true
+        case .image(_, _, true, let scaling) where scaling != .fit:
+            // (One that fits takes only as much as its proportions let it.)
+            w = true
+            h = true
         case .geometryReader:
             // Greedy on both axes (core layout's rule) — and greediness must
             // reach the wire so the measured wrapper's ANCESTORS stretch too;
@@ -2355,6 +2365,13 @@ package final class FlatTreeEncoder {
         }
         if node.fixedWidth != nil { w = false }
         if node.fixedHeight != nil { h = false }
+        // With proportions of its own its height follows from its width.
+        if node.aspectRatio != nil { h = false }
+        // At its ideal size (`.fixedSize()`) nothing in it is offered room.
+        if let fixed = node.fixedSize {
+            if fixed.contains("h") { w = false }
+            if fixed.contains("v") { h = false }
+        }
         // A finite maximum height bounds what a greedy descendant takes
         // (`.frame(maxHeight: 92)` around a ScrollView: at most 92, as in
         // SwiftUI), so the views above it are not greedy for it. (They were:

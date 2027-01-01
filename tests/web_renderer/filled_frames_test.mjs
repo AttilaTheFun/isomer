@@ -32,6 +32,7 @@ const cases = {
 // The same across: beside others in a row, an equal share of its width.
 const wide = { k: "box", expandW: true, growW: true, params: { a11yId: "filled" }, ch: [{ k: "text", v: "Words", size: 17 }] };
 const card = { k: "box", growW: true, params: { a11yId: "filled" }, ch: [{ ...wide, params: {} }] };
+const captioned = { k: "stack", axis: "v", growW: true, params: { a11yId: "filled" }, ch: [{ ...wide, params: {} }, { k: "text", v: "Caption", size: 12 }] };
 const row = (child, more = {}) => ({ k: "stack", axis: "h", ch: [child], ...more });
 Object.assign(cases, {
   "wide in a row": [row(wide), "0"],
@@ -39,6 +40,8 @@ Object.assign(cases, {
   "wide in a row in its scroll": [scroll(row(wide), "h"), "auto"],
   "wide in a background in a row in its scroll": [scroll(row(card), "h"), undefined],
   "wide in a row in a page's scroll": [scroll(row(card)), "0"],
+  "a wide one over its caption in a row": [row(captioned), "0"],
+  "the same in a row in its scroll": [scroll(row(captioned), "h"), undefined],
 });
 for (const [name, [tree, expected]] of Object.entries(cases)) {
   const container = body.appendChild(new FakeNode("div"));

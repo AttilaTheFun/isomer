@@ -33,6 +33,7 @@ swift_binary(
         "NavigationLevelTests.swift",
         "ObservableObjectTests.swift",
         "OwnStateTests.swift",
+        "PictureSizeTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
@@ -72,4 +73,18 @@ sh_test(
     size = "small",
     srcs = ["run_renderer_test.sh"],
     data = [":mock_renderer_check"],
+)
+
+# The views of PictureSizeTests.swift as the web's renderer and Android's get
+# them, with what SwiftUI answered for each.
+genrule(
+    name = "picture_pages",
+    testonly = True,
+    outs = ["picture_pages.txt"],
+    cmd = "MOCK_RENDERER_CHECK=$(execpath :mock_renderer_check) $(execpath run_renderer_test.sh) --picture-pages $@",
+    tools = [
+        "run_renderer_test.sh",
+        ":mock_renderer_check",
+    ],
+    visibility = ["//visibility:public"],
 )

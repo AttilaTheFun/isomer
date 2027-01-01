@@ -220,6 +220,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
@@ -277,8 +278,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
@@ -907,6 +906,8 @@ private fun greedyChild(c: UNode, vertical: Boolean): Boolean {
     if (kind == "divider") return true
     // A GeometryReader takes all it is offered, on both axes.
     if (c.holdsReader) return true
+    // (So does a picture that stretches or covers it.)
+    if (kind == "image") return true
     if (kind != "box" && kind != "stack") return false
     return c.children.any { child ->
         child.attrs.params.has("layer") != true && greedyChild(child, vertical)
@@ -1500,7 +1501,10 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                     // height bound so, past the bottom, it overflows the way
                     // SwiftUI's does instead of being squeezed.
                     val greedy = greedyChild(c, vertical = true) && bh
-                    val modifier = if (greedy) Modifier.weight(1f) else Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    // (A picture that keeps its proportions takes its share or less.)
+                    val modifier = if (greedy) Modifier.weight(1f)
+                        else if (bh && takesHeight(c)) Modifier.weight(1f, fill = false)
+                        else Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true)
                     // The first view touches the top, the last the bottom.
                     val own = if (safeExtension.isNone) SafeExtension.None else SafeExtension(
                         if (i == 0) safeExtension.top else 0.dp,
@@ -1613,11 +1617,8 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 IsoVerticalScroll(n, m, bw)
             }
         }
-        "image" -> IsoImage(j.src, j.remote, j.fit, m,
-            resizable = j.resizable && j.width == null && j.height == null,
-            ownSize = j.remote && !j.resizable &&
-                !j.src.startsWith("isomer-image:"),
-            tint = j.params.str("template")?.let(::hexColorOf))
+        "image" -> IsoImage(j.src, j.remote, m, pictureScaling(j), tint = j.params.str("template")?.let(::hexColorOf),
+            perPoint = j.params.str("perPoint").toFloatOrNull() ?: 1f)
         "textField" -> IsoTextField(
             id = j.id,
             value = j.vText,
@@ -2054,55 +2055,99 @@ private fun boxChildModifier(c: UNode): Modifier {
     return m
 }
 
+/** How a picture takes the room it is offered, as SwiftUI's does: its own
+ *  size whatever that is (not `.resizable()`), all of it (`.resizable()`
+ *  alone), the largest box of its proportions inside it (`.scaledToFit()`),
+ *  or the smallest that covers it (`.scaledToFill()`). */
+private enum class PictureScaling { OWN, STRETCH, FIT, FILL }
+
+private fun pictureScaling(j: NodeAttrs): PictureScaling = when {
+    !j.resizable -> PictureScaling.OWN
+    !j.fit -> PictureScaling.FILL
+    j.params.str("stretch") == "1" -> PictureScaling.STRETCH
+    else -> PictureScaling.FIT
+}
+
+/** Whether a resizable picture with no height of its own is in a view: its
+ *  column offers it what is left, not as much as it likes. */
+private fun takesHeight(c: UNode): Boolean {
+    val j = c.attrs
+    if (j.height != null || j.params.has("maxH") || j.params.has("layer") || j.params.str("fixed").contains("v")) return false
+    return when (j.kind) {
+        "image" -> j.resizable
+        "box", "stack" -> c.children.any(::takesHeight)
+        "scroll" -> j.axis == "h" && c.children.any(::takesHeight)
+        else -> false
+    }
+}
+
+/** The size a picture takes: `width` by `height` is its own, infinite
+ *  limits are no offer (the shared layout's `pictureSize`). Larger than its
+ *  limits, it is centred over them. Neither side is longer than Compose can
+ *  lay out (it throws at 2^24 pixels, and its constraints end at 2^18): a very
+ *  narrow picture that fills a wide place would be. */
+private class PicturePolicy(val width: Float, val height: Float, val scaling: PictureScaling) : MeasurePolicy {
+    private fun sized(width: Float, height: Float) = androidx.compose.ui.unit.IntSize(
+        width.roundToInt().coerceIn(0, 262_142), height.roundToInt().coerceIn(0, 262_142))
+    private fun size(maxWidth: Int, maxHeight: Int): androidx.compose.ui.unit.IntSize {
+        val w = maxWidth.takeIf { it != Constraints.Infinity }?.toFloat()
+        val h = maxHeight.takeIf { it != Constraints.Infinity }?.toFloat()
+        if (scaling == PictureScaling.OWN) return sized(width, height)
+        if (scaling == PictureScaling.STRETCH) return sized(w ?: width, h ?: height)
+        val across = w?.div(width)
+        val down = h?.div(height)
+        val scale = if (across != null && down != null) {
+            if (scaling == PictureScaling.FIT) minOf(across, down) else maxOf(across, down)
+        } else across ?: down ?: 1f
+        return sized(width * scale, height * scale)
+    }
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val size = size(constraints.maxWidth, constraints.maxHeight)
+        return layout(size.width, size.height) {}
+    }
+    // (Asked how wide it likes to be, one that stretches has no answer.)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        if (scaling == PictureScaling.STRETCH) 0 else size(Constraints.Infinity, height).width
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        if (scaling == PictureScaling.OWN) width.roundToInt() else 0
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        if (scaling == PictureScaling.STRETCH) 0 else size(width, Constraints.Infinity).height
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) =
+        if (scaling == PictureScaling.OWN) height.roundToInt() else 0
+}
+
 @Composable
-private fun IsoImage(source: String, remote: Boolean, fit: Boolean, m: Modifier, resizable: Boolean = false,
-                     tint: Color? = null, ownSize: Boolean = false) {
+private fun IsoImage(source: String, remote: Boolean, m: Modifier, scaling: PictureScaling?, tint: Color? = null,
+                     perPoint: Float = 1f) {
     // Read imageTick HERE so this leaf subscribes to it directly: when an async
     // load completes the tick bumps and this composable re-queries the cache
     // even if its parent IsoNode skipped (unchanged node identity).
     @Suppress("UNUSED_VARIABLE") val tick = ComposeTreeState.imageTick.value
-    // A picture from a URL that isn't `.resizable()` (`AsyncImage(url:)`):
-    // its own size (its pixels at scale 1, in dp),
-    // centred in whatever frame it is given and spilling over it, as
-    // SwiftUI draws it, not scaled to the frame.
-    if (ownSize) {
-        HostServices.imageBitmap(source, remote)?.let { bitmap ->
-            Box(m, contentAlignment = Alignment.Center) {
-                Image(
-                    bitmap.asImageBitmap(),
-                    contentDescription = source,
-                    modifier = Modifier.wrapContentSize(unbounded = true)
-                        .requiredSize(bitmap.width.dp, bitmap.height.dp),
-                    contentScale = ContentScale.FillBounds,
-                )
-            }
-        } ?: Spacer(m.size(24.dp))
+    val bitmap = HostServices.imageBitmap(source, remote)
+    if (bitmap == null) {
+        Spacer(m.size(24.dp))
         return
     }
-    HostServices.imageBitmap(source, remote)?.let { bitmap ->
-        // `.resizable()` with `.aspectRatio(contentMode: .fit)`: the picture
-        // takes the room it is offered at its own proportions, as SwiftUI's
-        // does, rather than its pixel size.
-        // `.resizable()` that fills (`.scaledToFill()`, or `.resizable()`
-        // alone): the picture takes its whole frame and is cropped to it,
-        // where it was measured at its pixel size and drawn small in the
-        // middle.
-        val sized = if (resizable && fit && bitmap.height > 0) {
-            m.aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat())
-        } else if (resizable && !fit) {
-            m.fillMaxSize()
-        } else {
-            m
-        }
-        Image(
-            bitmap.asImageBitmap(),
-            contentDescription = source,
-            modifier = sized,
-            contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
-            // `.renderingMode(.template)`: the picture's shape in the colour.
-            colorFilter = tint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it) },
-        )
-    } ?: Spacer(m.size(24.dp))
+    if (scaling == null) {
+        // An animated or vector picture's still, shrunk to what it is offered.
+        Image(bitmap.asImageBitmap(), contentDescription = source, modifier = m, contentScale = ContentScale.Fit)
+        return
+    }
+    // Its own size is its pixels over their scale, in dp.
+    val density = LocalDensity.current.density / perPoint
+    val policy = remember(bitmap.width, bitmap.height, density, scaling) {
+        PicturePolicy(bitmap.width.coerceAtLeast(1) * density, bitmap.height.coerceAtLeast(1) * density, scaling)
+    }
+    val painter = remember(bitmap) { androidx.compose.ui.graphics.painter.BitmapPainter(bitmap.asImageBitmap()) }
+    // `.renderingMode(.template)`: the picture's shape in the colour.
+    val colour = remember(tint) { tint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it) } }
+    Layout(
+        content = {},
+        modifier = m
+            .semantics { contentDescription = source; role = Role.Image }
+            .drawBehind { with(painter) { draw(this@drawBehind.size, colorFilter = colour) } },
+        measurePolicy = policy,
+    )
 }
 
 /**
@@ -3673,7 +3718,7 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 )
             }
         }
-        "image" -> IsoImage(n.vText, n.vText.startsWith("http"), true, m)
+        "image" -> IsoImage(n.vText, n.vText.startsWith("http"), m, scaling = null)
         "webview" -> {
             // A web view (IsomerPageWebView: a WebPage's loads and commands,
             // its state reported back as the view's value).

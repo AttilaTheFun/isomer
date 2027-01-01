@@ -15,13 +15,23 @@ public enum ContentMode: Sendable {
     case fill
 }
 
+/// How a resizable picture takes the size it is offered (measured on iOS
+/// 27.2; `RenderNode.pictureSize`, Layout.swift).
+package enum ImageScaling: Sendable {
+    /// `.resizable()` alone: all of it, whatever the picture's proportions.
+    case stretch
+    /// `.scaledToFit()`: the largest box of its proportions inside it.
+    case fit
+    /// `.scaledToFill()`: the smallest box of its proportions that covers it.
+    case fill
+}
+
 public struct Image {
     let source: String
     let isRemote: Bool
     var isResizable = false
     /// `.symbolRenderingMode(_:)` on the image itself, before the one around it.
     var symbolMode: SymbolRenderingMode?
-    var contentMode: ContentMode?
     /// `.interpolation(.none)`: no smoothing (pixel art, QR codes).
     var interpolation: Interpolation?
 
@@ -53,6 +63,8 @@ public struct Image {
     /// A decoded picture this image draws (`Image(_ cgImage:…)`): kept with
     /// the view so the host keeps its bitmap while the view is drawn.
     var handle: AnyObject?
+    /// How many of its pixels make a point.
+    var pixelsPerPoint: CGFloat = 1
 
     /// The way a picture is turned (`Image(_:scale:orientation:label:)`).
     public enum Orientation: UInt8, Sendable {
@@ -274,7 +286,7 @@ extension Image: _PrimitiveView {
         }
         if let iconSize = ctx.env.tabIconSize {
             let node = RenderNode(kind: .image(
-                source: source, isRemote: isRemote, resizable: true, fit: true
+                source: source, isRemote: isRemote, resizable: true, scaling: .fit
             ))
             node.fixedWidth = iconSize
             node.fixedHeight = iconSize
@@ -293,10 +305,11 @@ extension Image: _PrimitiveView {
             source: source,
             isRemote: isRemote,
             resizable: isResizable,
-            fit: contentMode != .fill
+            scaling: .stretch
         ))
         node.opacity = ctx.env.opacity
         node.imageHandle = handle
+        if pixelsPerPoint > 0 { node.pixelsPerPoint = pixelsPerPoint }
         if interpolation == Interpolation.none { node.imageInterpolation = "none" }
         if renderingMode == .template { node.imageTint = ctx.env.foregroundColor }
         return node
@@ -343,11 +356,13 @@ func nativeImageNode(source: String, ctx: BuildContext) -> RenderNode {
 /// fill-and-clip a thumbnail), matching real SwiftUI.
 public struct AsyncImage {
     let url: URL?
+    let scale: CGFloat
     let makeContent: ((Image) -> AnyView)?
     let makePlaceholder: (() -> AnyView)?
 
     public init(url: URL?, scale: CGFloat = 1) {
         self.url = url
+        self.scale = scale
         self.makeContent = nil
         self.makePlaceholder = nil
     }
@@ -359,6 +374,7 @@ public struct AsyncImage {
         @ViewBuilder placeholder: @escaping () -> P
     ) {
         self.url = url
+        self.scale = scale
         self.makeContent = { AnyView(content($0)) }
         self.makePlaceholder = { AnyView(placeholder()) }
     }
@@ -394,7 +410,9 @@ extension AsyncImage: _PrimitiveView {
             let status = Runtime.shared.host?.imageInfo(url.absoluteString, isRemote: true) ?? .loading
             if case .ready = status {
                 var sub = ctx.descend("asynccontent")
-                return buildNode(view: makeContent(Image(remote: url.absoluteString)), ctx: &sub)
+                var image = Image(remote: url.absoluteString)
+                image.pixelsPerPoint = scale
+                return buildNode(view: makeContent(image), ctx: &sub)
             }
             var sub = ctx.descend("asyncplaceholder")
             return buildNode(view: makePlaceholder(), ctx: &sub)
@@ -403,8 +421,9 @@ extension AsyncImage: _PrimitiveView {
             source: url.absoluteString,
             isRemote: true,
             resizable: false,
-            fit: true
+            scaling: .stretch
         ))
+        if scale > 0 { node.pixelsPerPoint = scale }
         node.opacity = ctx.env.opacity
         return node
     }

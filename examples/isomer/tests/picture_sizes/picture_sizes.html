@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Picture sizes</title>
+<style>
+  body { margin: 0; font: 10px sans-serif; }
+  .cell { display: inline-block; margin: 6px; vertical-align: top; }
+  .place { position: relative; outline: 1px solid #0a0; }
+  /* (A phone's scroll bars take no room.) */
+  *::-webkit-scrollbar { display: none; }
+</style>
+<body>
+<script type="module">
+// The views of @isomer//tests/renderer's PictureSizeTests.swift, drawn by the
+// web's renderer in a real browser, each picture's place against SwiftUI's.
+import { createDOMTreeRenderer } from "./dom_renderer.js";
+import { applyPatch } from "./flat_tree.js";
+
+// Where CSS answers otherwise: a column taller than its place starts at the
+// place's top here, and a picture that fits beside one that stretches takes
+// its height first. One that fills spills over its share of a stack without
+// counting there, so its middle is what is compared, and not in a stack of two.
+const ELSEWHERE = new Set(["vstack own big", "padding own big", "two own big", "two fit small", "two fit big", "two fill small", "two fill big"]);
+const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))]);
+const field = (bytes) => [10, ...varint(bytes.length), ...bytes];
+
+const cells = [];
+for (const line of (await (await fetch("picture_pages.txt")).text()).trim().split("\n")) {
+  const [place, mode, size, width, height, wanted, tree] = line.split("|");
+  if (size === "thin") continue; // Android's.
+  const box = Object.assign(document.createElement("div"), { className: "place" });
+  box.style.cssText = `width:${width}px;height:${height}px`;
+  const cell = Object.assign(document.createElement("div"), { className: "cell" });
+  cell.append(box, Object.assign(document.createElement("div"), { textContent: `${place} ${mode} ${size}` }));
+  document.body.append(cell);
+  const renderer = createDOMTreeRenderer({ container: box, sendEvent() {}, assetBase: "assets/" });
+  const node = [...Uint8Array.from(atob(tree), (c) => c.charCodeAt(0))];
+  // A patch of one op: the whole tree, at "n".
+  const op = [...field([110]), 18, ...varint(node.length), ...node];
+  renderer.render(applyPatch(null, Uint8Array.from(field(op)), renderer.layers));
+  cells.push({ name: `${place} ${mode} ${size}`, mode, box, wanted: wanted.split(" ").map(Number) });
+}
+
+function faults() {
+  if (cells.length < 80) return [`only ${cells.length} views`];
+  return cells.flatMap(({ name, mode, box, wanted }) => {
+    if (ELSEWHERE.has(name)) return [];
+    const image = box.querySelector('img, [data-testid="beyond"]');
+    if (!image || (image.localName === "img" && !image.naturalWidth)) return [`${name}: no picture`];
+    const around = box.getBoundingClientRect(), at = image.getBoundingClientRect();
+    let found = [at.x - around.x, at.y - around.y, at.width, at.height], expected = wanted;
+    if (mode === "fill") {
+      const middle = ([x, y, w, h]) => [x + w / 2, y + h / 2];
+      found = middle(found); expected = middle(wanted);
+    }
+    const near = expected.every((value, i) => Math.abs(value - found[i]) < 0.6);
+    return near ? [] : [`${name}: ${found.map((v) => v.toFixed(1))}, not ${expected}`];
+  });
+}
+// The pictures come in, then the layout has them.
+const ends = performance.now() + 10000;
+let left = faults();
+while (left.length && performance.now() < ends) {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  left = faults();
+}
+left.forEach((fault) => console.error("FAIL", fault));
+console.log(`${cells.length - ELSEWHERE.size} places compared, ${left.length} wrong`);
+window.checked = true;
+</script>

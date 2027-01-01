@@ -1,12 +1,14 @@
 load("@rules_android//rules:rules.bzl", "android_binary")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 
-# Touches on the renderer's own Compose nodes (MainActivity.kt), and the
-# colours in the GPU renderer's texts (TextColors.kt).
+# Touches on the renderer's own Compose nodes (MainActivity.kt), the colours in
+# the GPU renderer's texts (TextColors.kt), and how large pictures are
+# (PictureSizes.kt).
 kt_android_library(
     name = "host",
     srcs = [
         "MainActivity.kt",
+        "PictureSizes.kt",
         "TextColors.kt",
         "@isomer//android/libraries/swift_ui:interpreter_kotlin",
         "@isomer//android/libraries/wasm_view:engine_kotlin",
@@ -22,8 +24,21 @@ kt_android_library(
     ],
 )
 
+# The views, and where SwiftUI has each one's picture.
+genrule(
+    name = "picture_pages",
+    testonly = True,
+    srcs = ["@isomer//tests/renderer:picture_pages"],
+    outs = ["assets/picture_pages.txt"],
+    cmd = "cp $< $@",
+    tags = ["manual"],
+)
+
 android_binary(
     name = "gestures_apk",
+    testonly = True,
+    assets = [":picture_pages"],
+    assets_dir = "assets",
     manifest = "AndroidManifest.xml",
     tags = ["manual"],
     deps = [
