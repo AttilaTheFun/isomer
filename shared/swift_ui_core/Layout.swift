@@ -38,7 +38,17 @@ struct LayoutContext {
     }
 }
 
-func isFlexible(_ node: RenderNode, along axis: StackAxis) -> Bool {
+/// Whether a stack gives a child a share of the space its rigid children
+/// leave. What a box or a stack holds says, so the answer is remembered for
+/// the rest of the pass, as a measure is: every stack around a view asked it
+/// of all that is in the view again. (Not where a ViewThatFits decides: its
+/// choice is made as it is measured.)
+func isFlexible(_ node: RenderNode, along axis: StackAxis, pass: Int) -> Bool {
+    var remembered = true
+    return isFlexible(node, along: axis, pass: pass, remembered: &remembered)
+}
+
+private func isFlexible(_ node: RenderNode, along axis: StackAxis, pass: Int, remembered: inout Bool) -> Bool {
     if axis == .horizontal {
         if node.fixedWidth != nil { return false }
         if node.expandsWidth { return true }
@@ -46,6 +56,21 @@ func isFlexible(_ node: RenderNode, along axis: StackAxis) -> Bool {
         if node.fixedHeight != nil { return false }
         if node.expandsHeight { return true }
     }
+    let known: UInt8 = axis == .horizontal ? 1 : axis == .vertical ? 4 : 16
+    if node.flexibleInPass != pass {
+        node.flexibleInPass = pass
+        node.flexibleKnown = 0
+    }
+    let answers = node.flexibleKnown
+    if answers & known != 0 { return answers & (known << 1) != 0 }
+    _layoutCounts.lookedInto &+= 1
+    var own = true
+    let answer = isFlexibleByKind(node, along: axis, pass: pass, remembered: &own)
+    if own { node.flexibleKnown |= answer ? known | known << 1 : known } else { remembered = false }
+    return answer
+}
+
+private func isFlexibleByKind(_ node: RenderNode, along axis: StackAxis, pass: Int, remembered: inout Bool) -> Bool {
     switch node.kind {
     case .spacer:
         return node.spacerAxis == nil || node.spacerAxis == axis
@@ -69,11 +94,12 @@ func isFlexible(_ node: RenderNode, along axis: StackAxis) -> Bool {
         return resizable
     case .box:
         // A ViewThatFits is flexible as the candidate it chose (last laid out).
+        if node.fitsAxes != nil { remembered = false }
         let shown = node.fitsAxes == nil ? node.children.first
             : node.children.indices.contains(node.fitsChosen) ? node.children[node.fitsChosen] : nil
-        return shown.map { isFlexible($0, along: axis) } ?? false
+        return shown.map { isFlexible($0, along: axis, pass: pass, remembered: &remembered) } ?? false
     case .stack:
-        return node.children.contains { isFlexible($0, along: axis) }
+        return node.children.contains { isFlexible($0, along: axis, pass: pass, remembered: &remembered) }
     }
 }
 
@@ -469,7 +495,7 @@ private func measureStack(
         .map { max(0, $0 - totalSpacing) }
 
     for (i, child) in node.children.enumerated() {
-        if isFlexible(child, along: axis) {
+        if isFlexible(child, along: axis, pass: ctx.generation) {
             flexibleIndices.append(i)
         } else {
             let childProposal = axis == .horizontal
@@ -533,8 +559,9 @@ func translateSubtree(_ node: RenderNode, dx: CGFloat, dy: CGFloat) {
 }
 
 /// What layout did (tests' and benchmarks' counts): nodes measured (not
-/// answered from the pass's memo) and placed.
-nonisolated(unsafe) package var _layoutCounts = (measured: 0, placed: 0)
+/// answered from the pass's memo) and placed, and how many boxes and stacks
+/// were looked into for something that stretches (`isFlexible`).
+nonisolated(unsafe) package var _layoutCounts = (measured: 0, placed: 0, lookedInto: 0)
 
 ///
 /// Across frames too: a node whose subtree is as it was and places purely

@@ -56,9 +56,37 @@ final class StateStorage {
     /// and goes with it.
     var unmanaged: Set<String> = []
     /// The place that kept each owner while it was not built (an unselected
-    /// tab, a list's row off screen), asked first next time: walking up an
-    /// owner's path to find it makes a string for each step.
+    /// tab, a list's row off screen), and each such place's owners: while
+    /// the place is kept, none of them is asked about (a hidden sidebar's
+    /// hundred rows cost one look, not a hundred).
     var keptBy: [String: String] = [:]
+    var ownersKept: [String: Set<String>] = [:]
+    /// The owners no place keeps, which a whole build is asked about one by
+    /// one. (Every owner is here, in `ownersKept` or `unmanaged`.)
+    var loose: Set<String> = []
+
+    /// `place` keeps `owner` (nil: nothing does).
+    func keep(_ owner: String, by place: String?) {
+        let old = keptBy[owner]
+        guard old != place else { return }
+        if let old {
+            ownersKept[old]?.remove(owner)
+            if ownersKept[old]?.isEmpty == true { ownersKept[old] = nil }
+        }
+        keptBy[owner] = place
+        if let place {
+            loose.remove(owner)
+            ownersKept[place, default: []].insert(owner)
+        } else {
+            loose.insert(owner)
+        }
+    }
+
+    /// `owner` is gone.
+    func forget(_ owner: String) {
+        keep(owner, by: nil)
+        loose.remove(owner)
+    }
 }
 
 /// The kept properties by key ("<view path>#<property>"), and the keys of
@@ -594,6 +622,7 @@ extension Runtime {
                 }
             }
             storage.types[path] = type
+            if previous == nil, !storage.unmanaged.contains(path) { storage.loose.insert(path) }
         }
         guard recordingStateOwners, storage === self.storage else { return }
         liveStateOwners.insert(path)
@@ -634,19 +663,20 @@ extension Runtime {
     /// under a place kept this frame.
     func stateIsKept(_ owner: String) -> Bool {
         guard !keptStatePrefixes.isEmpty || !keptStateLists.isEmpty else { return false }
-        // The place that kept it last time, most often the place now.
+        // The place that kept it last time, most often the place now
+        // (walking up an owner's path makes a string for each step).
         if let place = storage.keptBy[owner], isKeptPlace(place) { return true }
         var path = Substring(owner)
         while true {
             let place = String(path)
             if isKeptPlace(place) {
-                storage.keptBy[owner] = place
+                storage.keep(owner, by: place)
                 return true
             }
             guard let slash = path.lastIndex(of: "/") else { break }
             path = path[..<slash]
         }
-        storage.keptBy[owner] = nil
+        storage.keep(owner, by: nil)
         return false
     }
 
@@ -664,8 +694,12 @@ extension Runtime {
     /// the tree: each one built connects its state, and each subtree reused
     /// hands over the owners recorded as it was built.
     func dropStateOfViewsGone() {
+        for (place, owners) in storage.ownersKept where !isKeptPlace(place) {
+            for owner in owners { storage.keep(owner, by: nil) }
+        }
         var gone: [String] = []
-        for owner in storage.types.keys
+        ownersAsked = storage.ownersKept.count + storage.loose.count
+        for owner in storage.loose
         where !liveStateOwners.contains(owner) && owner != "root" && !storage.unmanaged.contains(owner) && !stateIsKept(owner) {
             gone.append(owner)
         }
@@ -729,7 +763,7 @@ extension Runtime {
                 if storage.children[above]?.isEmpty == true { storage.children[above] = nil }
             }
             storage.children[owner] = nil
-            storage.keptBy[owner] = nil
+            storage.forget(owner)
             onChangeStore[owner] = nil
             buildCache[owner] = nil
             noteStateReads(path: owner, [])

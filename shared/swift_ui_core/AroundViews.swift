@@ -105,6 +105,27 @@ struct _SeveralViews {
     }
 }
 
+/// Whether `view` may be several views in a container: false, most often, for
+/// a modifier over one, found without making anything of it (`_severalViews`
+/// makes the place and the environment of each view in it).
+@MainActor
+func _mayStandForSeveral(_ view: any View) -> Bool {
+    var view = view
+    while true {
+        if type(of: view) == _ModifiedView.self, let modified = view as? _ModifiedView {
+            view = modified.child
+            continue
+        }
+        let kind = _viewKind(view)
+        if kind.contains(.multi) { return true }
+        guard kind.contains(.around), let modifier = view as? _AroundViews else {
+            return kind.isComposite && _bodyIsSeveral(type(of: view))
+        }
+        if modifier._rule == .one { return false }
+        view = modifier._oneView
+    }
+}
+
 /// The views `view` stands for in a container when it is a TupleView, a Group,
 /// an `if` or a ForEach, or modifiers over one, or an app's own view whose
 /// body is several; nil for a single view. `ctx`: its place, and what it is in.
@@ -281,10 +302,11 @@ extension AnyView: _AroundViews {
 }
 
 /// What an app's own modifier modifies.
+/// (Its content is at the place its body has it.)
 extension _ViewModifier_Content: _AroundViews {
-    var _oneView: any View { view.wrapped }
+    var _oneView: any View { view }
     var _rule: _AroundRule { .style }
-    func _within(_ ctx: BuildContext) -> BuildContext? { ctx.descend("content") }
+    func _within(_ ctx: BuildContext) -> BuildContext? { ctx.descend(typeName(self)) }
     func _around(_ view: any View, all: String) -> any View { view }
 }
 

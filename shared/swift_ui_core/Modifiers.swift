@@ -461,7 +461,7 @@ extension View {
     @_disfavoredOverload
     nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         let label = String(label)
-        return modifier(AccessibilityAttachmentModifier { $0.accessibilityLabel = label })
+        return modifier(AccessibilityAttachmentModifier(.label, label) { $0.accessibilityLabel = label })
     }
 
     /// The label as a `Text` (its words; styling means nothing to assistive
@@ -477,7 +477,7 @@ extension View {
     @_disfavoredOverload
     nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         let hint = String(hint)
-        return modifier(AccessibilityAttachmentModifier { $0.accessibilityHint = hint })
+        return modifier(AccessibilityAttachmentModifier(.hint, hint) { $0.accessibilityHint = hint })
     }
 
     nonisolated public func accessibilityHint(_ hint: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
@@ -491,7 +491,7 @@ extension View {
     @_disfavoredOverload
     nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
         let value = String(value)
-        return modifier(AccessibilityAttachmentModifier { $0.accessibilityValue = value })
+        return modifier(AccessibilityAttachmentModifier(.value, value) { $0.accessibilityValue = value })
     }
 
     nonisolated public func accessibilityValue(_ valueDescription: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
@@ -560,7 +560,7 @@ extension View {
     }
 
     nonisolated public func accessibilityIdentifier(_ identifier: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        modifier(AccessibilityAttachmentModifier { $0.accessibilityIdentifier = identifier })
+        modifier(AccessibilityAttachmentModifier(.identifier, identifier) { $0.accessibilityIdentifier = identifier })
     }
 
     /// Makes this view one accessibility element: its children's labels
@@ -574,7 +574,7 @@ extension View {
     }
 
     nonisolated public func accessibilityHidden(_ hidden: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-        modifier(AccessibilityAttachmentModifier { $0.accessibilityHidden = hidden })
+        modifier(AccessibilityAttachmentModifier(.hidden, hidden ? "yes" : "no") { $0.accessibilityHidden = hidden })
     }
 
     /// `.accessibilityAddTraits` / `.accessibilityRemoveTraits`: `.isHeader`
@@ -1494,16 +1494,34 @@ extension _TaskModifier: View {}
 /// Apple's: what the accessibility modifiers attach to a view. Isomer's sets
 /// the attributes on the view's own node (a Button keeps one element).
 public struct AccessibilityAttachmentModifier {
-    let attach: @MainActor (RenderNode) -> Void
+    let attachment: _AccessibilityAttachment
 
     nonisolated init(_ attach: @escaping @MainActor (RenderNode) -> Void) {
-        self.attach = attach
+        attachment = _AccessibilityAttachment(attribute: nil, value: "", attach: attach)
+    }
+
+    nonisolated init(_ attribute: _AccessibilityAttachment.Attribute, _ value: String, _ attach: @escaping @MainActor (RenderNode) -> Void) {
+        attachment = _AccessibilityAttachment(attribute: attribute, value: value, attach: attach)
+    }
+}
+
+/// What a modifier attaches. One that sets an attribute to a value is the
+/// same as another that does (a list's rows with identifiers are kept from
+/// frame to frame); one with a handler is never the same.
+struct _AccessibilityAttachment: Equatable {
+    enum Attribute { case label, hint, value, identifier, hidden }
+    let attribute: Attribute?
+    let value: String
+    let attach: @MainActor (RenderNode) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.attribute != nil && a.attribute == b.attribute && a.value == b.value
     }
 }
 
 extension AccessibilityAttachmentModifier: ViewModifier {
     public func body(content: Content) -> some View {
-        let attach = attach
+        let attach = attachment.attach
         return _ModifiedView(child: content, descend: "a11y", pure: true) { inner, _ in
             attach(inner)
             return inner
