@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 Box(if (wide == null) Modifier else Modifier.requiredWidth(wide.dp), contentAlignment = Alignment.Center) {
                     shown.value?.let { key(it) { IsoRoot(it, events) } }
                 }
-                picture.value?.let { key(it) { PicturePlace(it, events) { at -> corner[0] = at } } }
+                picture.value?.let { key(it.view) { PicturePlace(it, events) { at -> corner[0] = at } } }
             }
             LaunchedEffect(Unit) {
                 val density = resources.displayMetrics.density
@@ -125,7 +125,10 @@ class MainActivity : ComponentActivity() {
                 for (case in pictures) {
                     picture.value = case
                     frames()
-                    pictureFault(case, window.decorView, corner[0], density)?.let { wrong += it; misplaced += 1 }
+                    val faults = if (case.clips) clipFaults(case, window.decorView, corner[0], density)
+                        else listOfNotNull(pictureFault(case, window.decorView, corner[0], density))
+                    wrong += faults
+                    if (faults.isNotEmpty()) misplaced += 1
                 }
                 picture.value = null
                 say("pictures: ${pictures.size} compared, $misplaced wrong")

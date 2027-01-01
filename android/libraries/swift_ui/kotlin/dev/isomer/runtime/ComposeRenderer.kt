@@ -698,7 +698,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
     n.params.str("aspect")?.toDoubleOrNull()?.let { ratio ->
         if (ratio > 0) m = m.aspectRatio(ratio.toFloat(), matchHeightConstraintsFirst = n.params.str("aspectMode") == "fill")
     }
-    val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
+    // (Not of what a circle around it already cuts: "radiusOf" "outer".)
+    val radius = if (formRole == "card") 20.0 else if (n.params.str("radiusOf") == "outer") 0.0 else n.radius.orElse(0.0)
     val shape = if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(radius.dp)
     // The shadow of what is drawn: a transparent box casts none (its
     // silhouette would read as a grey panel).

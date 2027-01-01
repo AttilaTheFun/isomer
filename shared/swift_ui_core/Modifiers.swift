@@ -47,11 +47,16 @@ func propagateImageContentMode(_ node: RenderNode, _ mode: ContentMode) {
 /// an enclosing wrapper box would leave the fill square. Walks through
 /// single-child wrapper boxes (padding/frame) and rounds each box's own
 /// decorations until it reaches the one with a background.
-func propagateBackgroundCornerRadius(_ node: RenderNode, _ radius: CGFloat) {
+func propagateBackgroundCornerRadius(_ node: RenderNode, _ radius: CGFloat, circle: Bool = false) {
     var current: RenderNode? = node
     while let n = current {
         guard case .box = n.kind else { return }
-        if n.cornerRadius == 0 { n.cornerRadius = radius }
+        if n.cornerRadius == 0 {
+            n.cornerRadius = radius
+            // A host which clips the circle on the outer frame must not
+            // clip these intermediate frames a second time.
+            if circle { n.hostHints.append(("radiusOf", "outer")) }
+        }
         if !n.background.isEmpty { return } // reached the fill carrier
         current = n.children.count == 1 ? n.children.first : nil
     }
@@ -624,7 +629,9 @@ extension View {
         switch shape.shapeKind {
         case .roundedRectangle(let radius):
             return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(radius))
-        case .circle, .capsule:
+        case .circle:
+            return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(9999, circle: true))
+        case .capsule:
             return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(9999))
         default:
             return _ModifiedView(child: self, descend: "clipped", pure: true, configure: _clipToBounds)
@@ -640,7 +647,7 @@ extension View {
 }
 
 /// `.cornerRadius`'s node change.
-func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildContext) -> RenderNode {
+func _roundCorners(_ radius: CGFloat, circle: Bool = false) -> @MainActor (RenderNode, inout BuildContext) -> RenderNode {
     { inner, _ in
         // If this rounds an image (through `.frame`/padding wrappers), round
         // and clip the image itself — host scissor clips can't round.
@@ -648,9 +655,12 @@ func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildCont
         // Likewise push the radius down to the background-carrying box so
         // self-drawing renderers round the fill itself (the classic
         // `.background(color).cornerRadius(r)` button).
-        propagateBackgroundCornerRadius(inner, radius)
+        propagateBackgroundCornerRadius(inner, radius, circle: circle)
         let box = RenderNode.box(child: inner)
         box.cornerRadius = radius
+        // Keep the radius for older hosts. A circle fits the shorter side
+        // of a rectangle, while a capsule fills both sides.
+        if circle { box.hostHints.append(("clipShape", "circle")) }
         // Keep the clip on the outer frame. An image inside padding
         // cannot express this boundary with a radius of its own.
         box.clipsContent = true

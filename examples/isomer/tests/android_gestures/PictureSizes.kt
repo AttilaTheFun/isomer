@@ -38,6 +38,9 @@ internal class PictureCase(line: String) {
     val width = parts[3].toDouble()
     val height = parts[4].toDouble()
     val wanted = parts[5].split(" ").map { it.toDouble() }
+    /** What one view's shape is next is drawn by the view that has it. */
+    val view: Any = if (parts[1].startsWith("switch")) "switch" else this
+    val clips = parts[0] == "clip"
     val tree: UNode by lazy {
         val node = Base64.decode(parts[6], Base64.DEFAULT)
         // A patch of one op: the whole tree, at "n".
@@ -81,6 +84,18 @@ internal fun PicturePlace(case: PictureCase, events: IsoEvents, corner: (Offset)
  *  without counting there, and a frame larger than its place shrinks to it. */
 private val elsewhere = setOf("vstack own big", "padding own big", "two own big", "two fill small", "two fill big",
     "vscroll colour beyond", "hscroll colour beyond")
+
+/** What is wrong with what a clip leaves: points from the place's middle, and
+ *  whether the red view is there to see. */
+internal fun clipFaults(case: PictureCase, window: View, corner: Offset, density: Float): List<String> {
+    val shot = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+    window.draw(Canvas(shot))
+    return case.wanted.chunked(3).mapNotNull { (x, y, wanted) ->
+        val color = shot.getPixel((corner.x + (case.width / 2 + x) * density).toInt(), (corner.y + (case.height / 2 + y) * density).toInt())
+        val red = Color.red(color) > 200 && Color.green(color) < 100 && Color.blue(color) < 100
+        if (red == (wanted == 1.0)) null else "${case.name}: at $x, $y it is #${Integer.toHexString(color)}"
+    }
+}
 
 internal fun picturesAreIn() = listOf("small", "big", "other", "thin").all { HostServices.bitmapFor(it) != null }
 

@@ -26,6 +26,41 @@ private struct Place {
     var word: [[Double]]?
 }
 
+/// What `.clipShape` leaves of a red view in the middle of 160 by 120: points
+/// from the middle, and whether it is there to see. (On the iPhone, iOS 27.2,
+/// a circle is the largest its frame holds, in the middle of it, and what it
+/// cuts keeps its own corners.)
+private let clips: [(name: String, seen: [(x: Int, y: Int, red: Bool)])] = {
+    let circle = [(0, 0, true), (-28, 0, true), (-42, 0, false), (42, 0, false), (0, -29, true), (-25, -25, false)]
+    let capsule = [(0, 0, true), (-42, 0, true), (42, 0, true), (-25, -25, true), (-47, -29, false)]
+    return [
+        ("square", [(0, 0, true), (0, -41, true), (-41, 0, true), (-41, -41, false), (41, 41, false)]),
+        ("wide", circle), ("tall", circle.map { ($0.1, $0.0, $0.2) }), ("capsule", capsule),
+        ("padded", [(0, 0, true), (-19, -11, true), (19, 11, true), (-22, 0, false)]),
+        // One view, its shape another each time.
+        ("switch 1", circle), ("switch 2", capsule), ("switch 3", circle),
+    ]
+}()
+
+private struct Clipped: View {
+    let name: String
+
+    func red(_ width: Double, _ height: Double) -> some View {
+        Color.red.frame(width: width, height: height).accessibilityIdentifier("beyond")
+    }
+    @ViewBuilder var body: some View {
+        switch name {
+        case "square": red(88, 88).clipShape(Circle())
+        case "wide": red(100, 64).clipShape(Circle())
+        case "tall": red(64, 100).clipShape(Circle())
+        case "capsule": red(100, 64).clipShape(Capsule())
+        case "padded": red(40, 24).padding(20).clipShape(Circle())
+        case "switch 2": red(100, 64).clipShape(Capsule())
+        default: red(100, 64).clipShape(Circle())
+        }
+    }
+}
+
 private let places = [
     Place(name: "zstack", width: 160, height: 160,
           small: [[0, 0, 160, 160], [0, 40, 160, 80], [-80, 0, 320, 160], [60, 70, 40, 20]], big: [3: [-120, -20, 400, 200]]),
@@ -172,6 +207,11 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
             let tree = show(Beyond(axis: axis), width: 160, height: 40)
             let placed = wanted.map { String($0) }.joined(separator: " ")
             pages += "\(axis == .vertical ? "vscroll" : "hscroll")|colour|beyond|160|40|\(placed)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
+        }
+        for clip in clips {
+            let seen = clip.seen.map { "\($0.x) \($0.y) \($0.red ? 1 : 0)" }.joined(separator: " ")
+            let tree = show(Clipped(name: clip.name), width: 160, height: 120)
+            pages += "clip|\(clip.name)|seen|160|120|\(seen)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
         }
         do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
         return
