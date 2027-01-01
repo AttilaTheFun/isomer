@@ -3576,41 +3576,48 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
-        // `.pickerStyle(.inline)`: the choices themselves, a row each, as
-        // SwiftUI draws them in a Form: iOS's rows with the chosen one
-        // checked in the tint, the Mac's radio buttons in a line (two columns
-        // wide). In a row the label comes first: a row of its own on iOS,
-        // at the line's start on the Mac.
+        // `.pickerStyle(.inline)`: the choices themselves, as SwiftUI draws
+        // them: iOS's rows, the chosen one checked in the tint; the Mac's
+        // radio buttons (two columns wide). The label comes first where it
+        // is shown: on iOS a row of its own, in a Form's row; on the Mac at
+        // the start, in a Form's row with the radios in a line at its end,
+        // elsewhere beside a column of them. A Mac Form's row without its
+        // label has a row a choice, its radio at the end.
         if (n.view === "picker" && p.style === "inline") {
           const choices = n.options || [];
           const chosen = Number(n.v) || 0;
-          const mac = isDesktop(), line = mac && inRow;
-          const title = inRow && p.labelsHidden !== "1" ? p.title || "" : "";
-          const titled = title !== "";
-          const ruled = (first) => (!mac && !first ? "0.5px solid var(--iso-separator)" : "none");
-          return h("div", {
-            ...props, role: "radiogroup", "aria-label": p.title || undefined,
-            style: { ...props.style, display: "flex", alignSelf: "stretch", width: "100%", minWidth: 0,
-              ...(line ? { flexWrap: "wrap", alignItems: "center", columnGap: 12 } : { flexDirection: "column" }) },
-          }, title ? h("span", { key: "title", "aria-hidden": true, style: {
-            display: "flex", alignItems: "center", minHeight: mac ? 24 : 44, flex: "1 1 auto", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
-          } }, title) : null,
-          choices.map((title, i) => h("button", {
+          const mac = isDesktop();
+          const title = (mac || inRow) && p.labelsHidden !== "1" ? p.title || "" : "";
+          const line = mac && inRow && title !== "", rows = inRow && title === "" || !mac;
+          const size = { fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17 };
+          const ruled = (i) => rows && (i > 0 || title !== "");
+          // A Form's row pads its content: what its first and last choice
+          // have outside, the others have between them (52 and 37 pt a row).
+          const pitch = rows && inRow ? (mac ? 6.5 : 13) : 0, minHeight = mac ? 24 : pitch ? 26 : 44;
+          const radio = (i) => h("span", { key: "r", style: {
+            width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
+            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
+            background: i === chosen ? "#fff" : "transparent" } });
+          const mark = (i) => (mac ? radio(i) : i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null);
+          const buttons = choices.map((words, i) => h("button", {
             key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen, disabled,
             onClick: (e) => { e.stopPropagation(); sendEvent(n.edit, String(i)); },
             style: {
-              display: "flex", alignItems: "center", gap: line ? 5 : 8, width: line ? "auto" : "100%", minHeight: mac ? 24 : 44, padding: 0,
-              border: "none", borderTop: ruled(i === 0 && !titled),
-              background: "none", color: "inherit", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
-              textAlign: "left", cursor: "pointer", ...faded,
+              display: "flex", alignItems: "center", gap: rows ? 8 : 5, width: line ? "auto" : "100%", boxSizing: "content-box", minHeight, padding: 0,
+              ...(pitch && ruled(i) ? { paddingTop: pitch } : {}), ...(pitch && i < choices.length - 1 ? { paddingBottom: pitch } : {}),
+              border: "none", borderTop: ruled(i) ? "0.5px solid var(--iso-separator)" : "none",
+              background: "none", color: "inherit", ...size, textAlign: "left", cursor: "pointer", ...faded,
             },
-          },
-          mac ? h("span", { key: "r", style: {
-            width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
-            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
-            background: i === chosen ? "#fff" : "transparent" } }) : null,
-          h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, title),
-          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null)));
+          }, rows ? null : mark(i), h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, words), rows ? mark(i) : null));
+          const label = title ? h("span", { key: "title", "aria-hidden": true, style: {
+            display: "flex", alignItems: "center", minHeight, ...(pitch ? { paddingBottom: pitch } : {}), ...(line ? { flex: "1 1 auto" } : {}), ...size,
+          } }, title) : null;
+          const beside = mac && !inRow && label;
+          return h("div", {
+            ...props, role: "radiogroup", "aria-label": p.title || undefined,
+            style: { ...props.style, display: "flex", alignSelf: "stretch", width: "100%", minWidth: 0,
+              ...(line ? { flexWrap: "wrap", alignItems: "center", columnGap: 12 } : beside ? { alignItems: "flex-start", columnGap: 9 } : { flexDirection: "column" }) },
+          }, label, beside ? h("div", { key: "choices", style: { display: "flex", flexDirection: "column", flex: "1 1 auto", minWidth: 0 } }, buttons) : buttons);
         }
         // A pop-up panel (the platform's menu shape), not a <select>: a
         // Menu's options are its label then its actions; a picker's are

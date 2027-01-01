@@ -206,7 +206,8 @@ func checkOutlineRows(_ mock: MockRenderer) {
     frame = settled()
     expect(sections(frame) == ["First, Group, Under", "Second", "Third", "Last", "In one"], "a view that becomes a section: \(sections(frame))")
 
-    // An inline picker outside any is one of its own, its label the heading.
+    // An inline picker outside any is one of its own on a phone, its label
+    // the heading; a row among the others in a wider window, as on the Mac.
     struct Size: View {
         @State private var size = "S"
         var body: some View {
@@ -231,6 +232,9 @@ func checkOutlineRows(_ mock: MockRenderer) {
     frame.send(flatNodes(frame.root) { $0.view == "picker" }[0].edit, "1")
     frame = settled()
     expect(heads() == ["", "Size//1", "", "/Size/0", "//0"], "chosen, its heading stays one: \(heads())")
+    Runtime.shared.resize(width: 1000, height: 800)
+    frame = settled()
+    expect(heads() == ["/Size/1", "/Size/0", "//0"], "a row in a wide window: \(heads())")
 }
 
 private struct Person: Identifiable, Hashable {
