@@ -4679,6 +4679,7 @@ struct EllipticalScreen: View {
 
 @MainActor
 func checkEllipticalGradient(_ mock: MockRenderer) {
+    checkAngularGradientAngles(mock)
     Runtime.shared.installRootView { EllipticalScreen() }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     let gradients = flatNodes(lastFlatTree(mock)) { $0.gradient != nil }.compactMap(\.gradient)
@@ -4691,6 +4692,39 @@ func checkEllipticalGradient(_ mock: MockRenderer) {
     let again = getRoot(byteBuffer: &buffer) as IsoFlat_Node
     let kept = flatNodes(again) { $0.gradient?.contains("\"ell\":[0.1,0.6]") == true }
     expect(!kept.isEmpty, "and the decoder keeps them")
+}
+
+/// Rounding an angular gradient's angles to four decimals stretches even
+/// one full turn. Check the numbers the native host reads, then change
+/// the turn slightly and carry the edit through the retained decoder.
+@MainActor
+private func checkAngularGradientAngles(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    func check(_ root: IsoFlat_Node, start: Double, end: Double, _ label: String) {
+        let fills = flatNodes(root) { $0.gradient != nil }.compactMap(\.gradient)
+        guard fills.count == 1, let paint = parseJSON(fills[0]) else {
+            expect(false, "\(label) has one readable angular fill")
+            return
+        }
+        expect(paint["a0"].double == start, "\(label) keeps the start angle \(start)")
+        expect(paint["a1"].double == end, "\(label) keeps the end angle \(end)")
+    }
+    for (start, end) in [(0.0, 2 * Double.pi), (-Double.pi / 7, Double.pi / 3),
+                         (-Double.pi / 7, Double.pi / 3 + 0.000001)] {
+        Runtime.shared.installRootView {
+            Circle().fill(AngularGradient(colors: [.orange, .yellow, .orange], center: .center,
+                                          startAngle: .radians(start), endAngle: .radians(end)))
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        check(lastFlatTree(mock), start: start, end: end, "host gradient")
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let updated = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = updated
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: updated))
+        check(getRoot(byteBuffer: &buffer), start: start, end: end, "retained gradient")
+    }
 }
 
 /// A DatePicker's value in the user's calendar: its date and time sent to
