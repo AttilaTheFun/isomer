@@ -12,7 +12,8 @@
 // its frames until it answers; then, warmed up, two turns of the scene going
 // inactive and active, which draw everything again; then two turns of
 // pressing up to three of its controls, where each can be pressed and put
-// back. Needs valgrind (apt's), and an app with its symbols.
+// back. A story 1% or more from the other app's is measured three times, and
+// the median taken. Needs valgrind (apt's), and an app with its symbols.
 
 import ArgumentParser
 import Foundation
@@ -21,7 +22,30 @@ import Glibc
 /// A story's cost, in instructions.
 struct Cost: Codable {
     var open = 0, redraw = 0, press = 0
+
+    static var parts: [(name: String, part: WritableKeyPath<Cost, Int>)] {
+        [("opening", \.open), ("drawing again", \.redraw), ("pressing", \.press)]
+    }
 }
+
+extension [Cost] {
+    func median(_ part: KeyPath<Cost, Int>) -> Int { map { $0[keyPath: part] }.sorted()[count / 2] }
+
+    var median: Cost {
+        var cost = Cost()
+        for (_, part) in Cost.parts { cost[keyPath: part] = median(part) }
+        return cost
+    }
+
+    /// How far apart one app's runs are: 0.04 is 4%.
+    func spread(_ part: KeyPath<Cost, Int>) -> Double {
+        let runs = map { $0[keyPath: part] }
+        return change(runs.min()!, runs.max()!)
+    }
+}
+
+/// From `a` to `b`: 0.01 is 1% more.
+func change(_ a: Int, _ b: Int) -> Double { a == 0 ? 0 : Double(b) / Double(a) - 1 }
 
 @main
 struct StoryCost: ParsableCommand {
@@ -67,25 +91,37 @@ struct StoryCost: ParsableCommand {
         // What is pressed is asked of the first app, and is the same in both.
         let apps = apps.map { resolved($0).path }
         let plans = each(names) { try plan(apps[0], $0) }
-        let work = names.flatMap { name in apps.indices.map { (name, $0) } }
-        let costs = each(work) { name, app in
-            try measure(apps[app], name, press: plans[names.firstIndex(of: name)!].get(), in: folder)
-        }
-        var results = apps.map { _ in [String: Cost]() }
+        var results = apps.map { _ in [String: [Cost]]() }
         var failed: [String] = []
-        for ((name, app), cost) in zip(work, costs) {
-            switch cost {
-            case .success(let cost): results[app][name] = cost
-            case .failure(let error): failed.append("\(name): \(error)")
+        func measure(_ stories: [String], times: Int) {
+            let work = stories.flatMap { name in apps.indices.flatMap { Array(repeating: (name, $0), count: times) } }
+            let costs = each(work) { name, app in
+                try self.measure(apps[app], name, press: plans[names.firstIndex(of: name)!].get(), in: folder)
             }
+            for ((name, app), cost) in zip(work, costs) {
+                switch cost {
+                case .success(let cost): results[app][name, default: []].append(cost)
+                case .failure(let error): failed.append("\(name): \(error)")
+                }
+            }
+        }
+        measure(names, times: 1)
+        let saved = try against.map { try JSONDecoder().decode([String: Cost].self, from: Data(contentsOf: resolved($0))).mapValues { [$0] } }
+        var old: [String: [Cost]] { saved ?? results[0] }
+        if saved != nil || apps.count > 1 {
+            // A story that seems to have changed is measured twice more: some
+            // (a task's, a typed text's) take another number of frames a run.
+            measure(names.filter { name in
+                guard let a = old[name], let b = results[results.count - 1][name] else { return false }
+                return Cost.parts.contains { abs(change(a.median($0.part), b.median($0.part))) >= 0.01 }
+            }, times: 2)
+            compare(old, results[results.count - 1])
         }
         if let save {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(results[results.count - 1]).write(to: resolved(save))
+            try encoder.encode(results[results.count - 1].mapValues(\.median)).write(to: resolved(save))
         }
-        if let against { results.insert(try JSONDecoder().decode([String: Cost].self, from: Data(contentsOf: resolved(against))), at: 0) }
-        if results.count > 1 { compare(results[0], results[results.count - 1]) }
         print("\(names.count) stories in \(Int(Date().timeIntervalSince(start))) s")
         for failure in failed { print("FAILED \(failure)") }
         if !failed.isEmpty { throw ExitCode.failure }
@@ -165,21 +201,26 @@ struct StoryCost: ParsableCommand {
 
     // MARK: What came out
 
-    private func compare(_ old: [String: Cost], _ new: [String: Cost]) {
+    private func compare(_ old: [String: [Cost]], _ new: [String: [Cost]]) {
         let names = old.keys.filter { new[$0] != nil }.sorted()
-        func percent(_ a: Int, _ b: Int) -> String { a == 0 ? "" : String(format: "%+.2f%%", (Double(b) / Double(a) - 1) * 100) }
         func row(_ name: String, _ a: Int, _ b: Int) -> String {
-            name.padding(toLength: 30, withPad: " ", startingAt: 0) + String(format: "%10.2f %10.2f  ", Double(a) / 1e6, Double(b) / 1e6) + percent(a, b)
+            name.padding(toLength: 30, withPad: " ", startingAt: 0)
+                + String(format: "%10.2f %10.2f  %+.2f%%", Double(a) / 1e6, Double(b) / 1e6, change(a, b) * 100)
         }
-        for (what, part) in [("opening", \Cost.open), ("drawing again", \.redraw), ("pressing", \.press)] {
-            print(row("\(what), millions", names.reduce(0) { $0 + old[$1]![keyPath: part] }, names.reduce(0) { $0 + new[$1]![keyPath: part] }))
-            func change(_ name: String) -> Double {
-                let a = old[name]![keyPath: part], b = new[name]![keyPath: part]
-                return a == 0 ? 0 : abs(Double(b) / Double(a) - 1)
+        // One whose runs differ, in any part, is no evidence of a change, nor
+        // of none: it's named, and in no sum.
+        func spread(_ name: String) -> Double { Cost.parts.map { max(old[name]!.spread($0.part), new[name]!.spread($0.part)) }.max()! }
+        let unstable = names.filter { spread($0) >= 0.01 }, stable = names.filter { !unstable.contains($0) }
+        for (what, part) in Cost.parts {
+            print(row("\(what), millions", stable.reduce(0) { $0 + old[$1]!.median(part) }, stable.reduce(0) { $0 + new[$1]!.median(part) }))
+            func changed(_ name: String) -> Double { abs(change(old[name]!.median(part), new[name]!.median(part))) }
+            for name in stable.sorted(by: { changed($0) > changed($1) }).prefix(8) where changed(name) >= 0.005 {
+                print("  " + row(name, old[name]!.median(part), new[name]!.median(part)))
             }
-            for name in names.sorted(by: { change($0) > change($1) }).prefix(8) where change(name) >= 0.005 {
-                print("  " + row(name, old[name]![keyPath: part], new[name]![keyPath: part]))
-            }
+        }
+        for name in unstable {
+            print(String(format: "UNSTABLE, in no sum: \(name), one app's runs differ by %.1f%%; the medians by ", spread(name) * 100)
+                + Cost.parts.map { String(format: "%+.1f%% ", change(old[name]!.median($0.part), new[name]!.median($0.part)) * 100) + $0.name }.joined(separator: ", "))
         }
     }
 
