@@ -3820,6 +3820,21 @@ final class RemoteImageStore: @unchecked Sendable {
     }
 }
 
+#if !canImport(UIKit)
+/// A picture as large as its pixels, `perPoint` of them to a point, whatever
+/// dots an inch its file names, as SwiftUI's `AsyncImage` counts on a Mac
+/// (`NSImage.size` follows the dots: a file at 144 is half as large). A vector
+/// picture has no pixels and keeps its size.
+package func sizedByPixels(_ image: NSImage, perPoint: CGFloat) -> NSImage {
+    let bitmap = image.representations.max { $0.pixelsWide < $1.pixelsWide }
+    let pixels = bitmap.flatMap { $0.pixelsWide > 0 ? NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) : nil } ?? image.size
+    let size = NSSize(width: pixels.width / perPoint, height: pixels.height / perPoint)
+    guard size != image.size, let copy = image.copy() as? NSImage else { return image }
+    copy.size = size
+    return copy
+}
+#endif
+
 /// How the app sized a picture, done again with SwiftUI's own modifiers: as it
 /// is, `.resizable()`, and that `.scaledToFit()` or `.scaledToFill()`.
 struct PictureScaling {
@@ -3833,15 +3848,7 @@ struct PictureScaling {
         guard perPoint != 1 else { return image }
         return image.cgImage.map { UIImage(cgImage: $0, scale: perPoint, orientation: image.imageOrientation) } ?? image
         #else
-        // Its pixels, whatever dots an inch its file names, as SwiftUI's
-        // `AsyncImage` counts on a Mac (`NSImage.size` follows the dots: a
-        // file at 144 is half as large). A vector picture has no pixels.
-        let bitmap = image.representations.max { $0.pixelsWide < $1.pixelsWide }
-        let pixels = bitmap.flatMap { $0.pixelsWide > 0 ? NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) : nil } ?? image.size
-        let size = NSSize(width: pixels.width / perPoint, height: pixels.height / perPoint)
-        guard size != image.size, let copy = image.copy() as? NSImage else { return image }
-        copy.size = size
-        return copy
+        return sizedByPixels(image, perPoint: perPoint)
         #endif
     }
 
