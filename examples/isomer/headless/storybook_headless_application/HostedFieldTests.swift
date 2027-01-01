@@ -11,4 +11,7 @@ extension StorybookHeadlessTests {
 
     /// A joined text's sizes on the iPhone (JoinedTextChecks.swift).
     @Test @MainActor func joinedTextSizes() throws { try checkJoinedTextSizes() }
+
+    /// Dividers in a row on the iPhone (DividerChecks.swift).
+    @Test @MainActor func dividersInARow() throws { try checkDividersInARow() }
 }

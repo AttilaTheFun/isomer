@@ -202,7 +202,10 @@ struct NodeView: View, Equatable {
         case .spacer:
             Spacer(minLength: node.min.map { CGFloat($0) } ?? 0)
         case .divider:
-            Divider()
+            // Upright in a row, as the guest's layout says. The system's takes
+            // the direction of the stack right around it, and a divider's
+            // modifiers are boxes here (ZStacks), where it would lie flat.
+            if node.growH { HStack(spacing: 0) { Divider() } } else { Divider() }
         case .scroll:
             if nodeParam("list") == "1", node.axis != .horizontal {
                 // A `List` renders as the REAL thing: native separators,
