@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>What a tap renders</title>
+<style>body { margin: 0; font: 13px sans-serif; } #app { width: 400px; height: 400px; }</style>
+<body><div id="app"></div>
+<script type="module">
+// The web's host (boot.js) and renderer, with a little app played here: a real
+// click renders before its event returns, so that it can open a file picker,
+// and no more than twice, however many geometry readers report their sizes.
+import { mountIsomer } from "./runtime/boot.js";
+import { flushSync } from "./runtime/dom_core.js";
+
+const same = (what, found, wanted) => {
+  const [a, b] = [JSON.stringify(found), JSON.stringify(wanted)];
+  if (a !== b) console.error(`${what}: ${a}, not ${b}`); else console.log(`ok ${what}`);
+};
+window.browserInput = [];
+const ask = (...input) => new Promise((done) => { window.browserInputDone = done; window.browserInput.push(input); });
+const painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+// Where each picker was opened from: the real click still being dispatched
+// (Safari opens one only there), or anywhere else.
+let opened = [];
+const click = HTMLInputElement.prototype.click;
+HTMLInputElement.prototype.click = function () {
+  opened.push(this.type === "file" && window.event?.type === "click" && window.event.isTrusted ? "in the click" : "late");
+  click.call(this);
+};
+
+// tree.proto's Patch: the whole page, a box of boxes.
+const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(n >>> 7)]);
+const bytes = (field, value) => [...varint(field * 8 + 2), ...varint(value.length), ...value];
+const string = (field, value) => bytes(field, new TextEncoder().encode(value));
+const param = (key, value) => bytes(24, [...string(1, key), ...string(2, value)]);
+const patch = (children) => Uint8Array.from(bytes(1, [...string(1, "n"), ...bytes(2, [8, 3, ...children.flatMap((child) => bytes(45, child))])]));
+const text = (words) => bytes(45, [8, 1, ...string(2, words)]);
+const button = (id) => [...string(39, id), ...string(50, id), ...text(id)];
+const reader = (at) => [...param("geo", `size-${at}`), ...string(50, `size-${at}`), ...text(`Slide ${at}`)];
+const picker = () => [8, 13, ...string(44, "picker.gone"), ...param("request", "files"), ...param("result", "picked"), ...string(50, "picker")];
+
+const { bridge } = await mountIsomer(document.getElementById("app"), {
+  renderer: "dom", bundle: Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), // an empty module: the app is this one
+});
+let renders = 0, shown = null, sizes = new Set();
+bridge.isoHostEvent = (id) => {
+  if (id === "file" || id === "slides") { shown = id; sizes.clear(); }
+  else if (id.startsWith("size-")) sizes.add(id);
+  else if (id === "picked") shown = null;
+  bridge.host.scheduleRender();
+};
+bridge.isoRender = () => {
+  renders += 1;
+  bridge.host.renderTree(patch([
+    button("file"), button("slides"),
+    ...(shown === "slides" ? Array.from({ length: 30 }, (_, at) => reader(at)) : []),
+    // The slides' picker waits for all of their sizes.
+    ...(shown === "file" || (shown === "slides" && sizes.size === 30) ? [picker()] : []),
+  ]));
+};
+flushSync(() => bridge.isoRender());
+await painted();
+
+const tap = async (id) => {
+  const words = [...document.querySelectorAll("#app *")].find((element) => element.children.length === 0 && element.textContent === id);
+  const at = words.getBoundingClientRect();
+  renders = 0; opened = [];
+  let after = null;
+  // (After the renderer's own listener, on its way up.)
+  window.addEventListener("click", () => { after = [renders, [...opened]]; }, { once: true });
+  await ask("click", at.x + at.width / 2, at.y + at.height / 2);
+  await painted();
+  return after;
+};
+same("a tap opens a file picker while it is clicked, in one render", await tap("file"), [1, ["in the click"]]);
+same("so does one over 30 geometry readers, in a second render for their sizes", await tap("slides"), [2, ["in the click"]]);
+same("the sizes", sizes.size, 30);
+window.checked = true;
+</script>

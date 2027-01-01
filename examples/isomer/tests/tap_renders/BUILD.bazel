@@ -1,0 +1,56 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The web's host and its renderer.
+_MODULES = ["@isomer//wasm/libraries/swift_ui:runtime/%s.js" % name for name in [
+    "boot",
+    "dom_core",
+    "dom_renderer",
+    "field_text",
+    "file_system",
+    "flat_tree",
+    "fonts",
+    "haptics",
+    "imported_files",
+    "location",
+    "map_surface",
+    "network",
+    "raster",
+    "render_style",
+    "shake",
+    "split_module",
+    "symbols",
+]] + ["@isomer//metal/runtime:runtime_js"]
+
+# How often a real click renders, and that what it renders can open a file
+# picker: a script's own click has neither.
+sh_test(
+    name = "tap_renders_test",
+    size = "medium",
+    srcs = ["tap_renders_test.sh"],
+    args = ["$(rootpath @isomer//tools/testing/browser_check)"] + select({
+        "//isomer/tests/platforms:linux_arm64": ["$(rootpath @chrome_linux_arm64//:chrome)"],
+        "//isomer/tests/platforms:linux_x86_64": ["$(rootpath @chrome_linux_x86_64//:chrome)"],
+        "//conditions:default": ["''"],
+    }) + [
+        "$(rootpath tap_renders.html)",
+        "$(rootpath app_bridge.js)",
+    ] + ["$(rootpath %s)" % module for module in _MODULES],
+    data = [
+        "app_bridge.js",
+        "tap_renders.html",
+        "@isomer//tools/testing/browser_check",
+    ] + _MODULES + select({
+        "//isomer/tests/platforms:linux_arm64": [
+            "@chrome_linux_arm64//:chrome",
+            "@chrome_linux_arm64//:files",
+        ],
+        "//isomer/tests/platforms:linux_x86_64": [
+            "@chrome_linux_x86_64//:chrome",
+            "@chrome_linux_x86_64//:files",
+        ],
+        "//conditions:default": [],
+    }),
+    # Chrome starts its own sandbox (or, as root in a container, none):
+    # not inside Bazel's.
+    tags = ["no-sandbox"],
+)
