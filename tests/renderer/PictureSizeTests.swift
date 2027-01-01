@@ -12,6 +12,9 @@
 import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
+import Combine
+import IsomerWire
+import SwiftProtobuf
 
 private enum Mode: String, CaseIterable { case plain, fit, fill, own }
 
@@ -24,6 +27,62 @@ private struct Place {
     var big: [Int: [Double]] = [:]
     /// The word's x and y by mode.
     var word: [[Double]]?
+}
+
+/// What `.clipShape` leaves of a red view in the middle of 160 by 120: points
+/// from the middle, and whether it is there to see. (On the iPhone, iOS 27.2,
+/// a circle is the largest its frame holds, in the middle of it, and what it
+/// cuts keeps its own corners.) Those named "tap" have a tap gesture, which
+/// each of the points reaches, seen or not.
+private let clips: [(name: String, seen: [(x: Int, y: Int, red: Bool)])] = {
+    let circle = [(0, 0, true), (-28, 0, true), (-42, 0, false), (42, 0, false), (0, -29, true), (-25, -25, false)]
+    let capsule = [(0, 0, true), (-42, 0, true), (42, 0, true), (-25, -25, true), (-47, -29, false)]
+    return [
+        ("square", [(0, 0, true), (0, -41, true), (-41, 0, true), (-41, -41, false), (41, 41, false)]),
+        ("wide", circle), ("tall", circle.map { ($0.1, $0.0, $0.2) }), ("capsule", capsule),
+        ("padded", [(0, 0, true), (-19, -11, true), (19, 11, true), (-22, 0, false)]),
+        // One view, its shape another each time.
+        ("switch 1", circle), ("switch 2", capsule), ("switch 3", circle),
+        ("tap first, wide", circle), ("tap first, capsule", capsule),
+        ("tap first, square", [(0, 0, true), (-41, -41, false), (41, 41, false)]),
+        ("tap first, rounded", [(0, 0, true), (-46, -28, false), (46, 28, false)]),
+        ("tap first, two clips", circle), ("tap first, plain button", circle), ("tap first, own button", capsule),
+        ("tap first, shadow", capsule), ("tap last, wide", circle), ("tap last, capsule", capsule),
+    ]
+}()
+
+private struct Clipped: View {
+    let name: String
+
+    func red(_ width: Double, _ height: Double) -> some View {
+        Color.red.frame(width: width, height: height).accessibilityIdentifier("beyond")
+    }
+    @ViewBuilder var body: some View {
+        switch name {
+        case "square": red(88, 88).clipShape(Circle())
+        case "wide": red(100, 64).clipShape(Circle())
+        case "tall": red(64, 100).clipShape(Circle())
+        case "capsule": red(100, 64).clipShape(Capsule())
+        case "padded": red(40, 24).padding(20).clipShape(Circle())
+        case "switch 2": red(100, 64).clipShape(Capsule())
+        case "tap first, wide": red(100, 64).onTapGesture {}.clipShape(Circle())
+        case "tap first, capsule": red(100, 64).onTapGesture {}.onLongPressGesture {}.clipShape(Capsule())
+        case "tap first, square": red(88, 88).onTapGesture {}.clipShape(Circle())
+        case "tap first, rounded": red(100, 64).onTapGesture {}.cornerRadius(24)
+        case "tap first, two clips": red(100, 64).onTapGesture {}.cornerRadius(8).clipShape(Circle())
+        case "tap first, plain button": Button {} label: { red(100, 64) }.buttonStyle(.plain).clipShape(Circle())
+        case "tap first, own button": Button {} label: { red(100, 64) }.buttonStyle(Bare()).clipShape(Capsule())
+        case "tap first, shadow":
+            red(100, 64).onTapGesture {}.clipShape(Capsule()).shadow(color: .black.opacity(0.6), radius: 3, x: 2, y: 2)
+        case "tap last, wide": red(100, 64).clipShape(Circle()).onTapGesture {}
+        case "tap last, capsule": red(100, 64).clipShape(Capsule()).onTapGesture {}
+        default: red(100, 64).clipShape(Circle())
+        }
+    }
+}
+
+private struct Bare: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private let places = [
@@ -173,9 +232,17 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
             let placed = wanted.map { String($0) }.joined(separator: " ")
             pages += "\(axis == .vertical ? "vscroll" : "hscroll")|colour|beyond|160|40|\(placed)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
         }
+        for clip in clips {
+            let seen = clip.seen.map { "\($0.x) \($0.y) \($0.red ? 1 : 0)" }.joined(separator: " ")
+            let tree = show(Clipped(name: clip.name), width: 160, height: 120)
+            pages += "clip|\(clip.name)|seen|160|120|\(seen)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
+        }
         do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
         return
     }
+
+    checkCircleClips(mock)
+    checkClippedTaps(mock)
 
     for (axis, wanted, word) in beyond {
         let views = laidOutViews(runtime.layoutTree(root: show(Beyond(axis: axis), width: 160, height: 40)).0)
@@ -223,4 +290,288 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
     runtime.drawTree(root: mock.lastTree!)
     expect(near(drawn["picture"]?.dest, [40, 70, 120, 60]) && near(drawn["picture"]?.clip, [70, 70, 60, 60]),
            "rounded corners are the frame's (\(drawn))")
+    checkShadowRadii(mock)
+    checkClipsAroundGestures(mock)
+}
+
+/// A shadow has its content's shape, and says that it clips nothing itself.
+@MainActor
+private func checkShadowRadii(_ mock: MockRenderer) {
+    let red = Color.red.frame(width: 100, height: 64)
+    for (view, radius) in [
+        (AnyView(red.cornerRadius(12).shadow(radius: 3)), 12.0), (AnyView(red.clipShape(Circle()).shadow(radius: 3)), 9999),
+        (AnyView(red.background(Color.blue, in: Capsule()).shadow(radius: 3)), 9999), (AnyView(red.shadow(radius: 3)), 0),
+    ] {
+        Runtime.shared.installRootView { view }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let shadow = flatNodes(HostFrame(mock.lastTree!).root) { $0.shadow != nil }.first
+        let said = shadow.flatMap { param($0, "radiusOf") }
+        expect(shadow != nil && (shadow?.radius ?? 0) == radius && said == (radius > 0 ? "shadow" : nil),
+               "a shadow's radius is \(shadow?.radius ?? 0), not \(radius), of \(said ?? "itself")")
+    }
+}
+
+@MainActor
+private final class Corners: ObservableObject {
+    @Published var radius = 16.0
+    @Published var inner = 8.0
+    @Published var label = "One"
+}
+
+/// A view with a gesture of its own, used again while the clips around it are
+/// other ones: what is sent is what a tree built afresh is.
+@MainActor
+private func checkClipsAroundGestures(_ mock: MockRenderer) {
+    struct Bar: View {
+        var body: some View { Color.red.frame(width: 100, height: 64).onTapGesture {} }
+    }
+    struct Bars: View {
+        @ObservedObject var corners: Corners
+        var body: some View {
+            VStack {
+                Text(corners.label)
+                Bar().cornerRadius(corners.radius)
+                Bar().cornerRadius(corners.inner).cornerRadius(corners.radius)
+                Bar().cornerRadius(8).clipShape(Circle())
+            }
+        }
+    }
+    let corners = Corners(), encoder = FlatTreeEncoder()
+    Runtime.shared.installRootView { Bars(corners: corners) }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    var sent: PatchNode?
+    _ = applySpanPatch(encoder.encodePatch(root: mock.lastTree!), into: &sent)
+    let first = spanDescribeTree(sent!)
+    func changed(_ what: String, _ change: () -> Void) {
+        change()
+        Runtime.shared.renderFrame()
+        _ = applySpanPatch(encoder.encodePatch(root: mock.lastTree!), into: &sent)
+        // The radii from the tap inwards, and sent as the tree has them.
+        let radii = flatNodes(HostFrame(mock.lastTree!).root) { !($0.tap ?? "").isEmpty }.map { tap in flatNodes(tap) { param($0, "clip") == "1" }.map { $0.radius ?? 0 } }
+        let wanted: [[Double]] = [[corners.radius], [corners.radius, corners.inner], [9999, 8]]
+        expect(spanDescribeTree(sent!) == spanFullDescribe(mock.lastTree!), "\(what): what is sent of gestures in clips is the tree")
+        expect(radii == wanted, "\(what): clips of \(radii) in the gestures' boxes, not \(wanted)")
+    }
+    changed("at first") {}
+    changed("another word beside them") { corners.label = "Two" }
+    changed("another outer radius") { corners.radius = 24 }
+    changed("another inner radius") { corners.inner = 4 }
+    changed("as they were") { corners.radius = 16; corners.inner = 8; corners.label = "One" }
+    expect(spanDescribeTree(sent!) == first, "the tree is the first one again")
+
+    // A shadow around it has the shape of the clip in the gesture's box.
+    for (view, radius) in [
+        (AnyView(Bar().cornerRadius(12).shadow(radius: 3)), 12.0), (AnyView(Bar().clipShape(Circle()).shadow(radius: 3)), 9999),
+        (AnyView(Color.red.clipShape(Capsule()).onTapGesture {}.shadow(radius: 3)), 9999),
+        (AnyView(Color.red.clipped().onTapGesture {}.shadow(radius: 3)), 0), (AnyView(Bar().shadow(radius: 3)), 0),
+    ] {
+        Runtime.shared.installRootView { view }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        let shadow = flatNodes(HostFrame(mock.lastTree!).root) { $0.shadow != nil }.first
+        let said = shadow.flatMap { param($0, "radiusOf") }
+        expect(shadow != nil && (shadow?.radius ?? 0) == radius && said == (radius > 0 ? "shadow" : nil),
+               "a shadow's radius is \(shadow?.radius ?? 0), not \(radius), of \(said ?? "itself")")
+    }
+}
+
+/// The eight cases used by the web and Android checks, drawn directly
+/// and after updating one retained tree. Use the clip the host received.
+@MainActor
+private func checkCircleClips(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let host = StubHost()
+    var rounds: [(CGRect, CGFloat)] = []
+    var fills: [CGRect] = []
+    host.onRound = { rect, radius in
+        if radius > 0 { rounds.append((rect, CGFloat(radius))) }
+    }
+    host.onRect = { rect, color in
+        if color.red > color.green && color.red > color.blue && color.opacity > 0 { fills.append(rect) }
+    }
+
+    func draw(_ tree: RenderNode, _ name: String) -> (CGRect, CGFloat)? {
+        rounds = []
+        fills = []
+        runtime.drawTree(root: tree)
+        expect(rounds.count == 1, "\(name) received one rounded clip, got \(rounds)")
+        return rounds.first
+    }
+
+    let decoder = FlatTreeDecoder { _, _ in }
+    for test in clips where !test.name.hasPrefix("tap") {
+        runtime.installRootView { Clipped(name: test.name) }
+        runtime.start(host: host, width: 160, height: 120)
+        let tree = mock.lastTree!
+        let circle = test.name != "capsule" && test.name != "switch 2"
+        let wire = HostFrame(tree).root
+        let clips = flatNodes(wire) { param($0, "clip") == "1" }
+        expect(clips.count == 1 && clips[0].radius == 9999, "\(test.name) keeps the old host's radius")
+        expect(flatNodes(wire) { param($0, "clipShape") == "circle" }.count == (circle ? 1 : 0),
+               "\(test.name) identifies a circle only on the outer clip")
+        let inner = flatNodes(wire) { param($0, "radiusOf") == "outer" }
+        expect(inner.isEmpty != circle && inner.allSatisfy { $0.radius == 9999 && param($0, "clip") == nil },
+               "\(test.name) marks only the radius propagated to its contents")
+        let bytes = FlatTreeEncoder().encode(root: tree)
+        for (kind, view) in [("direct", tree), ("decoded", decoder.decode(bytes: bytes))] {
+            let name = test.name + " " + kind
+            guard let (rect, corner) = draw(view, name) else { continue }
+            let radius = min(min(rect.width, rect.height) / 2, corner)
+            expect(fills.count == 1, "\(name) has one red fill, got \(fills)")
+            for point in test.seen {
+                let p = CGPoint(x: CGFloat(80 + point.x), y: CGFloat(60 + point.y))
+                let dx = max(0, abs(p.x - rect.midX) - (rect.width / 2 - radius))
+                let dy = max(0, abs(p.y - rect.midY) - (rect.height / 2 - radius))
+                let red = hypot(dx, dy) <= radius && fills.contains { $0.contains(p) }
+                expect(red == point.red, "\(name) at \(point.x),\(point.y) with \(rect) over \(fills)")
+            }
+        }
+    }
+
+    // An old guest sends just the radius. An unknown string must have
+    // that same result, even on a host that understands today's hint.
+    runtime.installRootView { Clipped(name: "wide") }
+    runtime.start(host: host, width: 160, height: 120)
+    let full = FlatTreeEncoder().encode(root: mock.lastTree!)
+    func changeHints(_ node: inout Wire_Node, to value: String?) {
+        for i in node.ch.indices { changeHints(&node.ch[i], to: value) }
+        for i in node.params.indices.reversed() {
+            if ["clipShape", "radiusOf"].contains(node.params[i].key) {
+                if let value { node.params[i].value = value } else { node.params.remove(at: i) }
+            }
+        }
+    }
+    for hint in ["future", nil] {
+        do {
+            var node = try Wire_Node(serializedBytes: full)
+            changeHints(&node, to: hint)
+            let fallback = decoder.decode(bytes: try node.serializedBytes())
+            let edge = draw(fallback, "fallback")
+            expect(edge?.0 == CGRect(x: 30, y: 28, width: 100, height: 64) && edge?.1 == 9999,
+                   "a host falls back to the capsule")
+        } catch { expect(false, "round trip failed: \(error)") }
+    }
+
+    runtime.installRootView { Color.red.frame(width: 100, height: 64).cornerRadius(16) }
+    runtime.start(host: host, width: 160, height: 120)
+    let fixed = HostFrame(mock.lastTree!).root
+    expect(flatNodes(fixed) { param($0, "clipShape") != nil || param($0, "radiusOf") == "outer" }.isEmpty,
+           "a plain radius sends no circle hints")
+    let fixedClip = draw(mock.lastTree!, "ordinary radius")
+    expect(fixedClip?.0.width == 100 && fixedClip?.1 == 16, "ordinary corners keep their radius")
+
+    var shadows: [(CGRect, Double)] = []
+    host.onCast = { shadows.append(($0, $1)) }
+    for name in ["wide", "capsule", "tap first, wide", "tap last, wide", "tap first, capsule", "tap last, capsule"] {
+        runtime.installRootView { Clipped(name: name).shadow(radius: 3) }
+        runtime.start(host: host, width: 160, height: 120)
+        let source = mock.lastTree!
+        let bytes = FlatTreeEncoder().encode(root: source)
+        for view in [source, decoder.decode(bytes: bytes)] {
+            shadows = []
+            _ = draw(view, "shadow of " + name)
+            let x = name.hasSuffix("wide") ? 48 : 30
+            let silhouette = CGRect(x: x, y: 28, width: 160 - 2 * x, height: 64)
+            expect(shadows.count == 1 && shadows[0].0 == silhouette && shadows[0].1 == 32,
+                   "the \(name) shadow follows the clip, got \(shadows)")
+        }
+    }
+
+    // A disabled tap has no handler on the wire. A capsule painted
+    // behind a circle, on the other hand, should still cast a full shadow.
+    let disk = Clipped(name: "tap last, wide")
+    for (label, sample, width) in [
+        ("disabled", AnyView(disk.disabled(true)), 64),
+        ("multiple", AnyView(disk.onLongPressGesture {}), 64),
+        ("background", AnyView(disk.background(Capsule().fill(Color.red))), 100),
+    ] {
+        runtime.installRootView { sample.shadow(radius: 3) }
+        runtime.start(host: host, width: 160, height: 120)
+        let source = mock.lastTree!
+        let bytes = FlatTreeEncoder().encode(root: source)
+        for view in [source, decoder.decode(bytes: bytes)] {
+            shadows = []
+            runtime.drawTree(root: view)
+            let wanted = CGRect(x: (160 - width) / 2, y: 28, width: width, height: 64)
+            expect(shadows.count == 1 && shadows[0].0 == wanted && shadows[0].1 == 32,
+                   "\(label) should cast a shadow at \(wanted), got \(shadows)")
+        }
+    }
+    host.onCast = nil
+
+    struct Swap: View {
+        @State var round = true
+        var body: some View {
+            VStack {
+                Button("Switch shape") { round.toggle() }
+                Clipped(name: round ? "wide" : "capsule")
+            }
+        }
+    }
+    runtime.installRootView { Swap() }
+    runtime.start(host: host, width: 160, height: 200)
+    let encoder = FlatTreeEncoder()
+    encoder.incrementalEnabled = true
+    encoder.verifyIncremental = true
+    var retained: RenderNode?
+    for (step, circle) in [true, false, true].enumerated() {
+        if step > 0 { expect(HostFrame(mock.lastTree!).tap("Switch shape"), "switch the clip") }
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let view = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = view
+        let updated = HostFrame(view).root
+        expect(flatNodes(updated) { param($0, "clipShape") == "circle" }.count == (circle ? 1 : 0),
+               "circle tag at step \(step)")
+        expect(flatNodes(updated) { param($0, "radiusOf") == "outer" }.isEmpty != circle,
+               "propagated radii at step \(step)")
+        expect(draw(view, "retained \(step)")?.0.width == (circle ? 64 : 100),
+               "the clip changes even when the numeric radius does not")
+    }
+    expect(encoder.incrementalMismatches == 0, "all circle updates equal complete encodings")
+}
+
+/// Clipping changes what shows. SwiftUI on iOS 27.2 accepted the taps
+/// below on clear parts of the view, including a tap made inside the clip.
+/// An explicit content shape is a separate request.
+@MainActor
+private func checkClippedTaps(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    var hits = 0
+    let hit = { hits += 1 }
+    let host = StubHost()
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+    var kept: RenderNode?
+    encoder.incrementalEnabled = true
+    encoder.verifyIncremental = true
+
+    func check(_ name: String, _ points: [(Int, Int)], _ swatch: some View) {
+        runtime.installRootView { swatch }
+        runtime.start(host: host, width: 200, height: 120)
+        let tree = mock.lastTree!
+        let updates = encoder.encodePatch(root: tree)
+        let copy = decoder.applyPatch(bytes: updates, to: kept)
+        kept = copy
+        for (arm, view) in [("direct", tree), ("host", copy)] {
+            runtime.drawTree(root: view)
+            for (x, y) in points {
+                let before = hits
+                runtime.pointerEvent(kind: 0, x: Double(100 + x), y: Double(60 + y))
+                runtime.pointerEvent(kind: 1, x: Double(100 + x), y: Double(60 + y))
+                expect(hits == before + 1, "\(arm) \(name) still takes a tap at \(x), \(y)")
+            }
+        }
+    }
+
+    let small = Color.red.frame(width: 100, height: 64)
+    let wide = Color.red.frame(width: 164, height: 64)
+    let square = Color.red.frame(width: 88, height: 88)
+    check("small", [(44, 0), (-42, 24)], small.clipShape(Circle()).onTapGesture(perform: hit))
+    check("outside", [(70, 0), (-70, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    check("inside", [(70, 0), (-70, 0)], wide.onTapGesture(perform: hit).clipShape(Circle()))
+    check("square", [(39, 39)], square.clipShape(Circle()).shadow(radius: 3).onTapGesture(perform: hit))
+    check("corners", [(70, 0), (-70, 0)], wide.cornerRadius(16).onTapGesture(perform: hit))
+    check("circle", [(0, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    check("capsule", [(70, 0)], wide.clipShape(Capsule()).onTapGesture(perform: hit))
+    check("circle again", [(70, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    expect(encoder.incrementalMismatches == 0, "tap updates equal the complete encodings")
 }

@@ -438,6 +438,8 @@ package final class FlatTreeDecoder {
             switch kv.key {
             case "button": out.buttonStyleName = kv.value
             case "compactLargeTitle" where kv.value == "1": out.hostHints.append(("compactLargeTitle", "1"))
+            case "clipShape" where kv.value == "circle": out.hostHints.append(("clipShape", "circle"))
+            case "radiusOf" where kv.value == "outer": out.hostHints.append(("radiusOf", "outer"))
             case "undimmedLabel" where kv.value == "1": out.hostHints.append(("undimmedLabel", "1"))
             case "role" where kv.value == "destructive": out.buttonRole = .destructive
             case "controlSize": out.buttonControlSize = kv.value
@@ -690,6 +692,7 @@ package final class FlatTreeDecoder {
     /// The shape a collapsed background fill takes: encoder stored 9999 for
     /// circle/capsule backgrounds and the literal radius otherwise.
     private func bgShape(_ n: IsoFlat_Node) -> ShapeKind {
+        if n.params.contains(where: { $0.key == "radiusOf" && $0.value == "outer" }) { return .rectangle }
         let radius = n.radius ?? 0
         if radius >= 9999 { return .capsule }
         return radius > 0 ? .roundedRectangle(CGFloat(radius)) : .rectangle

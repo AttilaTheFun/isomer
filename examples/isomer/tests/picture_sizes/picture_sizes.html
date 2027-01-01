@@ -22,21 +22,32 @@ import { applyPatch } from "./flat_tree.js";
 const ELSEWHERE = new Set(["vstack own big", "padding own big", "two own big", "two fit small", "two fit big", "two fill small", "two fill big"]);
 const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))]);
 const field = (bytes) => [10, ...varint(bytes.length), ...bytes];
+function draw(renderer, tree) {
+  const node = [...Uint8Array.from(atob(tree), (c) => c.charCodeAt(0))];
+  // A patch of one op: the whole tree, at "n".
+  const op = [...field([110]), 18, ...varint(node.length), ...node];
+  renderer.render(applyPatch(null, Uint8Array.from(field(op)), renderer.layers));
+}
 
-const cells = [];
+const cells = [], clips = [];
+// What one view's shape is next is drawn by the renderer that has it.
+let switched = null;
 for (const line of (await (await fetch("picture_pages.txt")).text()).trim().split("\n")) {
   const [place, mode, size, width, height, wanted, tree] = line.split("|");
   if (size === "thin") continue; // Android's.
+  if (mode.startsWith("switch") && switched) { clips.push({ name: `${place} ${mode}`, box: switched.box, tree, renderer: switched.renderer, wanted: wanted.split(" ").map(Number) }); continue; }
   const box = Object.assign(document.createElement("div"), { className: "place" });
   box.style.cssText = `width:${width}px;height:${height}px`;
   const cell = Object.assign(document.createElement("div"), { className: "cell" });
   cell.append(box, Object.assign(document.createElement("div"), { textContent: `${place} ${mode} ${size}` }));
   document.body.append(cell);
   const renderer = createDOMTreeRenderer({ container: box, sendEvent() {}, assetBase: "assets/" });
-  const node = [...Uint8Array.from(atob(tree), (c) => c.charCodeAt(0))];
-  // A patch of one op: the whole tree, at "n".
-  const op = [...field([110]), 18, ...varint(node.length), ...node];
-  renderer.render(applyPatch(null, Uint8Array.from(field(op)), renderer.layers));
+  draw(renderer, tree);
+  if (place === "clip") {
+    clips.push({ name: `${place} ${mode}`, box, tree, renderer, wanted: wanted.split(" ").map(Number) });
+    if (mode.startsWith("switch")) switched = { box, renderer };
+    continue;
+  }
   cells.push({ name: `${place} ${mode} ${size}`, mode, box, wanted: wanted.split(" ").map(Number) });
 }
 
@@ -63,7 +74,28 @@ while (left.length && performance.now() < ends) {
   await new Promise((resolve) => setTimeout(resolve, 100));
   left = faults();
 }
+// What is cut away isn't there to press either, but a tap gesture is.
+if (clips.length < 18) left.push(`only ${clips.length} clips`);
+let kept = null;
+for (const { name, box, tree, renderer, wanted } of clips) {
+  if (renderer === switched?.renderer) {
+    draw(renderer, tree);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const view = box.querySelector('[data-testid="beyond"]');
+    if (kept && view !== kept) left.push(`${name}: made anew`);
+    kept = view;
+  }
+  box.scrollIntoView({ block: "center" });
+  const around = box.getBoundingClientRect(), middle = [around.x + around.width / 2, around.y + around.height / 2];
+  for (let i = 0; i < wanted.length; i += 3) {
+    const at = document.elementFromPoint(middle[0] + wanted[i], middle[1] + wanted[i + 1]);
+    const seen = !!at?.closest('[data-testid="beyond"]');
+    if (name.startsWith("clip tap") && !at?.closest("[data-tap]")) left.push(`${name}: a tap at ${wanted[i]}, ${wanted[i + 1]} is lost`);
+    if (seen !== (wanted[i + 2] === 1)) left.push(`${name}: at ${wanted[i]}, ${wanted[i + 1]} it is ${seen ? "there" : "cut away"}`);
+  }
+}
 left.forEach((fault) => console.error("FAIL", fault));
+console.log(`${clips.length} clips`);
 console.log(`${cells.length - ELSEWHERE.size} places compared, ${left.length} wrong`);
 window.checked = true;
 </script>

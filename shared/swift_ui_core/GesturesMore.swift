@@ -116,6 +116,7 @@ extension View {
     ) -> some View {
         _ModifiedView(child: self, descend: "longpress", pure: true) { inner, ctx in
             let box = RenderNode.box(child: inner)
+            box.holdsGestureOnly = true
             if ctx.env.isEnabled {
                 box.longPress = LongPressSpec(
                     minimumDuration: minimumDuration, maximumDistance: maximumDistance,

@@ -144,6 +144,7 @@ extension Button: _PrimitiveView {
             }
             let node = RenderNode.box(child: child)
             if !style.customTriggers {
+                node.holdsGestureOnly = true
                 // (Also while a disabled button's style doesn't look: its release counts.)
                 if press.change != nil { node.pressChanged = { press.change?($0) } }
                 node.tapAction = enabled ? action : {}
@@ -164,6 +165,7 @@ extension Button: _PrimitiveView {
         node.buttonRole = role
         node.linkDestination = linkDestination
         node.buttonStyleName = style.name
+        node.holdsGestureOnly = style.name == "plain"
         #if os(iOS)
         if nativeDimming { node.hostHints.append(("undimmedLabel", "1")) }
         #endif

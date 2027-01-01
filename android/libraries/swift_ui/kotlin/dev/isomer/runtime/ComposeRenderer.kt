@@ -56,6 +56,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -703,8 +704,10 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
     n.params.str("aspect")?.toDoubleOrNull()?.let { ratio ->
         if (ratio > 0) m = m.aspectRatio(ratio.toFloat(), matchHeightConstraintsFirst = n.params.str("aspectMode") == "fill")
     }
-    val radius = if (formRole == "card") 20.0 else n.radius.orElse(0.0)
-    val shape = if (radius > 0) RoundedCornerShape(radius.dp) else RoundedCornerShape(0.dp)
+    // (Not of what a circle around it already cuts: "radiusOf" "outer", nor a
+    // `.shadow`'s, which is its silhouette's: "shadow".)
+    val radius = if (formRole == "card") 20.0 else if (n.params.str("radiusOf").let { it == "outer" || it == "shadow" }) 0.0 else n.radius.orElse(0.0)
+    val shape = if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(radius.dp)
     // The shadow of what is drawn: a transparent box casts none (its
     // silhouette would read as a grey panel).
     if (n.shadowRadius != null) castingShape(node)?.let { (cast, opacity) -> m = m.castShadow(n, cast, opacity) }
@@ -752,8 +755,8 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             m.plainPress(id, events)
         } else {
             // A ripple (MaterialTheme's) inside the node's own shape: a
-            // corner radius clips it above.
-            m.clickable { events.send(id, "") }
+            // corner radius clips it above, the clip it holds here.
+            heldClip(node)?.let { m.clippedPress(id, events, it) } ?: m.clickable { events.send(id, "") }
         }
     }
     val p = n.padding
@@ -779,7 +782,7 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
     var at = node
     repeat(8) {
         val n = at.attrs
-        val rounded = RoundedCornerShape(n.radius.orElse(0.0).dp)
+        val rounded = if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(n.radius.orElse(0.0).dp)
         val moved = at !== node && (n.hasTransform() || n.hasOpacity())
         if (moved) return null
         if (n.gradient.isNotEmpty() || n.bg != null || n.fill != null) {
@@ -806,6 +809,21 @@ private fun castingShape(node: UNode): Pair<androidx.compose.ui.graphics.Shape, 
         at = inside
     }
     return null
+}
+
+/** `.clipShape(Circle())` (the "clipShape" param beside the radius): cut to
+ *  the largest circle in the middle of it, where the radius alone would leave
+ *  a capsule in a frame that isn't square. */
+private fun clipsToCircle(n: NodeAttrs): Boolean = n.radius.orElse(0.0) > 0 && n.params.str("clipShape") == "circle"
+
+/** The shape of the rounded clip that is all `node` holds: a tap lands in
+ *  its corners, its ripple doesn't show there. */
+private fun heldClip(node: UNode): androidx.compose.ui.graphics.Shape? {
+    if (node.attrs.padding != null) return null
+    val n = node.children.singleOrNull()?.attrs ?: return null
+    if (n.kind != "box" || n.params.str("clip") != "1" || n.hasTransform()) return null
+    val radius = n.radius.orElse(0.0)
+    return if (radius <= 0) null else if (clipsToCircle(n)) InscribedCircle else RoundedCornerShape(radius.dp)
 }
 
 /** A picture that keeps its proportions, in the middle of the frame it may
@@ -5225,6 +5243,14 @@ private fun Modifier.plainPress(id: String, events: IsoEvents): Modifier = compo
     this
         .graphicsLayer { alpha = if (pressed) PLAIN_PRESSED_ALPHA else 1f }
         .clickable(interactionSource = source, indication = null) { events.send(id, "") }
+}
+
+/** A tap anywhere in the view, its ripple inside `shape`. */
+private fun Modifier.clippedPress(id: String, events: IsoEvents, shape: androidx.compose.ui.graphics.Shape): Modifier = composed {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    this.clickable(interactionSource = source, indication = null) { events.send(id, "") }
+        .clip(shape)
+        .indication(source, androidx.compose.foundation.LocalIndication.current)
 }
 
 /** A button whose style shows its press itself: told of it ("1" down, "0" let

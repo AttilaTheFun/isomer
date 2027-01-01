@@ -416,6 +416,7 @@ extension _GestureModifier: _InternalPrimitiveView {
         var sub = ctx.descend("gesture")
         let inner = buildNode(view: child, ctx: &sub)
         let box = RenderNode.box(child: inner)
+        box.holdsGestureOnly = true
         guard enabled else { return box }
         let parts = gestureParts(gesture, onChanged: nil, onEnded: nil)
         box.dragGesture = parts.drag

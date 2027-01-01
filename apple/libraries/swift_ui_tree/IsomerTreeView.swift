@@ -3415,25 +3415,31 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
             view = AnyView(view.aspectRatio(CGFloat(ratio), contentMode: paramValue("aspectMode") == "fill" ? .fill : .fit))
         }
         if !isButton, node.kind != .shape, node.kind != .gradient {
+            let outerClip = paramValue("radiusOf") == "outer"
+            let fillRadius = outerClip ? 0 : CGFloat(node.radius ?? 0)
             // A material's fill is drawn by its layer (the guest sends it as
             // both); only plain fills land on the node.
             if let gradient = node.gradient, node.kind != .gradient, MaterialFill(json: gradient) == nil,
                let paint = gradientPaint(gradient) {
                 view = AnyView(view.background(
-                    RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0)).fill(paint)
+                    RoundedRectangle(cornerRadius: fillRadius).fill(paint)
                         .ignoresSafeArea(edges: node.backgroundEdges)))
             } else if let bg = node.bg {
                 view = AnyView(view.background(
-                    RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0))
+                    RoundedRectangle(cornerRadius: fillRadius)
                         .fill(paramValue("bgName").flatMap(hostSystemColor) ?? swiftColor(bg))
                         .ignoresSafeArea(edges: node.backgroundEdges)))
             }
-            // A radius that is the background's own (param "radiusOf")
-            // rounds the fill above and clips nothing, as SwiftUI's
-            // background and glass don't: clipped, a composer's glass lost
-            // its rim.
-            if let radius = node.radius, radius > 0, paramValue("radiusOf") != "bg" {
-                view = AnyView(view.clipShape(RoundedRectangle(cornerRadius: CGFloat(radius))))
+            // A background owns its radius. A shadow wrapper borrows
+            // one for drawing hosts. Neither asks SwiftUI to clip the
+            // content again before drawing the shadow.
+            let radiusRole = paramValue("radiusOf")
+            if let radius = node.radius, radius > 0, radiusRole != "bg", radiusRole != "shadow", !outerClip {
+                if paramValue("clipShape") == "circle" {
+                    view = AnyView(view.clipShape(Circle()))
+                } else {
+                    view = AnyView(view.clipShape(RoundedRectangle(cornerRadius: CGFloat(radius))))
+                }
             }
         }
         // `.blur(radius:)`.

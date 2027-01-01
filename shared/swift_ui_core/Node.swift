@@ -209,6 +209,12 @@ package final class RenderNode {
     var rotation: Double = 0
     var scaleEffect: CGFloat = 1
     var tapAction: (() -> Void)?
+    /// The box of a gesture modifier, or of a button that draws nothing of
+    /// its own: handlers alone. A rounded clip around it goes inside it
+    /// (`_roundCorners`).
+    var holdsGestureOnly = false
+    /// The clip such a box holds: the clip modifier's path.
+    var clipOwner: String?
     /// Absorb taps behind this drawn container without giving it button semantics.
     var blocksBackgroundTaps = false
     /// Taps `tapAction` waits for (`onTapGesture(count: 2)` is a double tap).

@@ -885,6 +885,14 @@ own changes, and this page gathers them.
   own, or scroll both ways, if all of it is to be seen. (On Android that is a
   picture or text of its own size: a `.frame` there still shrinks to the
   scroll view.)
+- **`.clipShape(Circle())` cuts a circle in any frame,** the largest it holds, in
+  the middle, as in SwiftUI. In a frame that isn't square it cut a capsule: use
+  `Capsule()` for that. What lies in the circle keeps its own corners.
+- **A rounded clip doesn't take taps away from a view that had the gesture
+  first.** With `.onTapGesture { }.clipShape(Circle())` (or `.cornerRadius`, or
+  `Capsule()`) a tap in the corners the clip cuts was lost on the web and
+  Android; it counts now, as in SwiftUI and as it did with the gesture after
+  the clip.
 - **A view with an `.aspectRatio` no longer asks for the height that is left,**
   on the web and Android: its width decides it. And `.fixedSize()` no longer
   grows on its axis. A background behind one may be lower than it was.

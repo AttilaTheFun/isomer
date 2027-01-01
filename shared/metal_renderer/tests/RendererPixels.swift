@@ -1,5 +1,6 @@
 // Same renderer inputs and RGBA expectations on WARP and headless GLES.
 package import IsomerMetalDrawing
+import Foundation
 import Metal
 
 enum RendererPixels {
@@ -93,5 +94,26 @@ enum RendererPixels {
             ], texture: translucent)
         }
         expect(pixels, 4, 4, [128, 128, 128, 255], tolerance: 3, "premultiplied blend")
+
+        // A wide view with two adjacent fills cut by its inscribed
+        // circle. Neither the square scissor nor a capsule cuts the
+        // two tested corners. Coordinates are local to the view.
+        let circle = RoundedImageClip(CGRect(x: 10, y: 10, width: 40, height: 40), radius: 9999)
+        let clip = RoundedImageClip.circleClipper([circle], scale: 1, transform: .identity)
+        pixels = device.renderOffscreen(width: 64, height: 64, clear: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)) { pass in
+            pass.setTransform(pixelTransform)
+            pass.setScissor(x: 10, y: 10, width: 40, height: 40)
+            pass.drawRects(instances: [
+                0, 10, 30, 40, 0, 0, 1, 0, 0, 1, 0,
+                30, 10, 30, 40, 0, 0, 0, 0, 1, 1, 0,
+            ], clipped: clip)
+            pass.clearScissor()
+            pass.drawRects(instances: [51, 51, 10, 10, 0, 0, 0, 1, 0, 1, 0])
+        }
+        expect(pixels, 13, 17, [0, 0, 0, 255], "left corner outside circle")
+        expect(pixels, 46, 42, [0, 0, 0, 255], "right corner outside circle")
+        expect(pixels, 13, 30, [255, 0, 0, 255], "left fill inside circle")
+        expect(pixels, 46, 30, [0, 0, 255, 255], "right fill inside circle")
+        expect(pixels, 56, 56, [0, 255, 0, 255], "the next batch has no circle")
     }
 }

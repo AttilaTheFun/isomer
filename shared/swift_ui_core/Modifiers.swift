@@ -47,11 +47,16 @@ func propagateImageContentMode(_ node: RenderNode, _ mode: ContentMode) {
 /// an enclosing wrapper box would leave the fill square. Walks through
 /// single-child wrapper boxes (padding/frame) and rounds each box's own
 /// decorations until it reaches the one with a background.
-func propagateBackgroundCornerRadius(_ node: RenderNode, _ radius: CGFloat) {
+func propagateBackgroundCornerRadius(_ node: RenderNode, _ radius: CGFloat, circle: Bool = false) {
     var current: RenderNode? = node
     while let n = current {
         guard case .box = n.kind else { return }
-        if n.cornerRadius == 0 { n.cornerRadius = radius }
+        if n.cornerRadius == 0 {
+            n.cornerRadius = radius
+            // A host which clips the circle on the outer frame must not
+            // clip these intermediate frames a second time.
+            if circle { n.hostHints.append(("radiusOf", "outer")) }
+        }
         if !n.background.isEmpty { return } // reached the fill carrier
         current = n.children.count == 1 ? n.children.first : nil
     }
@@ -636,7 +641,9 @@ extension View {
         switch shape.shapeKind {
         case .roundedRectangle(let radius):
             return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(radius))
-        case .circle, .capsule:
+        case .circle:
+            return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(9999, circle: true))
+        case .capsule:
             return _ModifiedView(child: self, descend: "radius", pure: true, configure: _roundCorners(9999))
         default:
             return _ModifiedView(child: self, descend: "clipped", pure: true, configure: _clipToBounds)
@@ -652,22 +659,51 @@ extension View {
 }
 
 /// `.cornerRadius`'s node change.
-func _roundCorners(_ radius: CGFloat) -> @MainActor (RenderNode, inout BuildContext) -> RenderNode {
-    { inner, _ in
+func _roundCorners(_ radius: CGFloat, circle: Bool = false) -> @MainActor (RenderNode, inout BuildContext) -> RenderNode {
+    { view, ctx in
+        // A clip changes what is seen, not where a touch lands: SwiftUI takes
+        // a tap in the corners it cuts from a view that had the gesture
+        // first, and from a button. Hosts don't look for one there, so the clip goes inside the
+        // gesture's box, as it stands when the gesture comes after it.
+        var gestures: [RenderNode] = [], inner = view
+        while inner.holdsGestureOnly, inner.children.count == 1 {
+            gestures.append(inner)
+            inner = inner.children[0]
+        }
+        // A reused view's box still holds the last build's clip (and those
+        // of the clips around this one, which come again).
+        var last = gestures.isEmpty ? nil : inner
+        while let clip = last, clip.clipOwner != ctx.path { last = clip.clipOwner == nil ? nil : clip.children.first }
+        if let last, let content = last.children.first {
+            let same = last.cornerRadius == radius && last.hostHints.contains(where: { $0.0 == "clipShape" }) == circle
+            if same, last === inner { return view }
+            for gesture in gestures { gesture.contentEpoch &+= 1 }
+            if same {
+                gestures.last?.children = [last]
+                return view
+            }
+            inner = content
+        }
         // If this rounds an image (through `.frame`/padding wrappers), round
         // and clip the image itself — host scissor clips can't round.
         propagateImageCornerRadius(inner, radius)
         // Likewise push the radius down to the background-carrying box so
         // self-drawing renderers round the fill itself (the classic
         // `.background(color).cornerRadius(r)` button).
-        propagateBackgroundCornerRadius(inner, radius)
+        propagateBackgroundCornerRadius(inner, radius, circle: circle)
         let box = RenderNode.box(child: inner)
         box.cornerRadius = radius
+        // Keep the radius for older hosts. A circle fits the shorter side
+        // of a rectangle, while a capsule fills both sides.
+        if circle { box.hostHints.append(("clipShape", "circle")) }
         // Keep the clip on the outer frame. An image inside padding
         // cannot express this boundary with a radius of its own.
         box.clipsContent = true
         adoptFixedSize(box, from: inner)
-        return box
+        guard let gesture = gestures.last else { return box }
+        box.clipOwner = ctx.path
+        gesture.children = [box]
+        return view
     }
 }
 
@@ -719,7 +755,10 @@ extension View {
             // background must cast a round shadow, not a square one). Circles
             // and capsules use a fully-rounded sentinel; renderers clamp it
             // to half the resolved size.
-            box.cornerRadius = inner.cornerRadius
+            // (A gesture's box holds the clip, whichever came first.)
+            var clip = inner
+            while clip.holdsGestureOnly, let held = clip.children.first { clip = held }
+            box.cornerRadius = clip.clipsContent ? clip.cornerRadius : inner.cornerRadius
             if box.cornerRadius == 0 {
                 var silhouette: ShapeKind?
                 if case .shape(let shape, _, _) = inner.kind {
@@ -739,6 +778,9 @@ extension View {
                 case .rectangle, .path, nil: break
                 }
             }
+            // The silhouette's: a shadow clips nothing, and a tap in a corner
+            // lands.
+            if box.cornerRadius != 0 { box.hostHints.append(("radiusOf", "shadow")) }
             return box
         }
     }
@@ -894,6 +936,7 @@ extension View {
     nonisolated public func onTapGesture(count: Int = 1, perform action: @escaping () -> Void) -> some View {
         _ModifiedView(child: self, descend: "tap", pure: true) { inner, ctx in
             let box = RenderNode.box(child: inner)
+            box.holdsGestureOnly = true
             if ctx.env.isEnabled {
                 box.tapAction = action
                 box.tapCount = max(1, count)
