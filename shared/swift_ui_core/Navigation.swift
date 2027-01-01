@@ -2015,45 +2015,46 @@ extension NavigationLink: _PrimitiveView {
     }
 
     @MainActor
+    private func activation(in nav: NavigationState?) -> (() -> Void)? {
+        guard let nav else { return nil }
+        switch value {
+        case .some(.some(let value)):
+            return { [weak nav] in nav?.push(value: value) }
+        case .some(.none):
+            return nil
+        case .none:
+            let destination = makeDestination
+            return { [weak nav] in nav?.push(destination) }
+        }
+    }
+
+    @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var sub = ctx.descend("navlink")
-        // A link on its own is the accent's, as a button is; in a List's or
-        // a Form's row its label keeps its own colours, as SwiftUI's does
-        // (the row is the link, with a chevron).
+        let activate = activation(in: ctx.navigation)
         if !ctx.env.formRow {
-            sub.env.foregroundColor = Color.accentColor
-            sub.env.foregroundColorSet = true
+            // A standalone link takes the enclosing button style. Let the
+            // same control handle tint, the press and release, and a link
+            // without a value becoming disabled.
+            let button = Button(action: { activate?() }) { label }
+            return buildNode(view: button.disabled(activate == nil), ctx: &sub)
         }
+
+        // In a List or Form the row owns the link. Its label keeps its
+        // colours and the row adds the disclosure indicator.
         let labelNode = buildNode(view: label, ctx: &sub)
-
-        // The chevron is a row's (a List's or a Form's), as in SwiftUI; a
-        // link elsewhere is its label alone, as a button is.
-        let content: RenderNode
-        if ctx.env.formRow {
-            let chevron = RenderNode(kind: .text("›"))
-            chevron.font = .body
-            chevron.color = Color(white: 0, opacity: 0.3)
-            let row = RenderNode(kind: .stack(.horizontal))
-            row.stackSpacing = 6
-            row.children = [labelNode, chevron]
-            content = row
-        } else {
-            content = labelNode
-        }
-
-        let box = RenderNode.box(child: content)
-        box.isRowLink = ctx.env.formRow
-        if ctx.env.formRow, ctx.env.isEnabled { box.rowLinkValue = value ?? nil }
-        if ctx.env.isEnabled, let nav = ctx.navigation {
-            switch value {
-            case .some(.some(let value)):
-                box.tapAction = { [weak nav] in nav?.push(value: value) }
-                box.pressFeedback = .ripple
-            case .some(.none):
-                break
-            case .none:
-                let destination = makeDestination
-                box.tapAction = { [weak nav] in nav?.push(destination) }
+        let chevron = RenderNode(kind: .text("›"))
+        chevron.font = .body
+        chevron.color = Color(white: 0, opacity: 0.3)
+        let row = RenderNode(kind: .stack(.horizontal))
+        row.stackSpacing = 6
+        row.children = [labelNode, chevron]
+        let box = RenderNode.box(child: row)
+        box.isRowLink = true
+        if ctx.env.isEnabled {
+            box.rowLinkValue = value ?? nil
+            if let activate {
+                box.tapAction = activate
                 box.pressFeedback = .ripple
             }
         }
