@@ -21,7 +21,11 @@ package(
     # with library evolution (WasmParser's extensions initialize `let`
     # properties of structs that are then resilient), and a newer compiler's
     # warnings mustn't fail it.
+    # And it names what it depends on: without the Android and web toolchains'
+    # implicit frameworks (Isomer's own, @isomer//:implicit_frameworks), which
+    # it doesn't use and whose every change would compile it again, for minutes.
     features = [
+        "swift.no_toolchain_implicit_deps",
         "swift.enable_v6",
         "-swift.enable_library_evolution",
         "-swift.emit_swiftinterface",
