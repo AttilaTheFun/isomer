@@ -427,6 +427,12 @@ whole log. A new step goes into the plan, not the workflow, unless it needs
 a secret: no lane sees one. `bazel run //tools/ci/lanes -- release --tests
 --proof --logs /tmp/lanes --temporary /tmp --dry-run` prints the steps.
 
+A pull request's checks run in lanes too (PullRequestPlan.swift): one for
+each platform, each running `tools/ci/container_build.sh pr` for its own, and
+one for the oldest Bazel isomer supports. The examples' tests that the web's,
+Linux's and Android's ran are then checked together for one forgotten.
+Isomer's own tests (`//...`) run with the web's.
+
 The site needs no look by hand: `//isomer/tests/site` (in the examples) opens
 every page of the archive a release carries in headless Chrome, in a wide
 window and a phone's, and fails on what a visitor would meet: a console error,
