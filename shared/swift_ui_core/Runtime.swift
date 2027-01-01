@@ -661,6 +661,9 @@ package final class Runtime {
     /// Non-zero while a level kept hidden builds or makes its registrations
     /// again: chrome registrations are not made then.
     var hiddenNavigationLevelDepth = 0
+    /// The view about to be built is all a scroll view or a sheet shows
+    /// (`buildColumn(of:ctx:whole:)`), until that view has asked.
+    var buildingWholeContent = false
     /// The hidden levels' places: the last whole frame's, those of the
     /// whole frame being built, and those the appearances were last
     /// reconciled with.
@@ -1779,6 +1782,10 @@ package final class Runtime {
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []
+    /// The views in stacks and the like that came to no view or to several:
+    /// such a view has no site (InPlace.swift), and a change it observes
+    /// still counts.
+    var severalViewPaths: Set<String> = []
     /// The rows of a List's `ForEach` that turned out to hold a disclosure
     /// group, by their places: looked into as the rows are collected, so the
     /// group's rows are counted among the list's (how many it has, and which

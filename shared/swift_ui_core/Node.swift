@@ -1302,11 +1302,13 @@ func _viewKind(_ view: any View) -> _ViewKind {
 }
 
 /// What a view with a body of its own is: nothing more, but for the content
-/// an app's modifier modifies, which a list and the containers look through.
+/// an app's modifier modifies and `.onReceive`'s view, which a list and the
+/// containers look through.
 /// (Told by its generic type: asked as a cast, it would cost every other
 /// type of view a scan of the conformances.)
 private func _compositeKind(_ view: any View) -> _ViewKind {
-    _isStruct(type(of: view)) && _typeDescriptor(type(of: view)) == _modifierContentDescriptor ? .around : []
+    guard _isStruct(type(of: view)), let descriptor = _typeDescriptor(type(of: view)) else { return [] }
+    return descriptor == _modifierContentDescriptor || descriptor == _onReceiveDescriptor ? .around : []
 }
 
 private struct _AnyModifier: ViewModifier {
@@ -1418,6 +1420,11 @@ func appendChildrenByKind(
     ctx: inout BuildContext,
     into result: inout [RenderNode]
 ) {
+    // (Asked once: a view further in isn't all its container shows, but
+    // through what follows here.)
+    let runtime = Runtime.shared
+    let whole = runtime.buildingWholeContent
+    if whole { runtime.buildingWholeContent = false }
     let kind = _viewKind(view)
     if kind.contains(.multi), let multi = view as? _MultiView {
         for entry in multi.childViews() {
@@ -1433,6 +1440,7 @@ func appendChildrenByKind(
         var sub = ctx.descend(environment.descend)
         environment.transform(&sub.env)
         let before = result.count
+        runtime.buildingWholeContent = whole
         appendChildren(of: environment.child, ctx: &sub, into: &result)
         environment.noteScheme(sub.env.colorScheme, around: ctx.env.colorScheme, on: result[before...])
         return
@@ -1443,17 +1451,27 @@ func appendChildrenByKind(
     // (A composite's body comes to them below.)
     if kind.contains(.around), !kind.isComposite, let modifier = view as? _AroundViews {
         if var sub = modifier._within(ctx) {
+            runtime.buildingWholeContent = whole
             appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
             return
         }
-        if _mayStandForSeveral(view), let several = _severalViews(view, ctx) {
+        if _mayStandForSeveral(view), let several = _severalViews(view, ctx, whole: whole) {
             for (place, once) in several.once.reversed() {
                 var sub = ctx.descend(place)
                 _ = buildNode(view: once, ctx: &sub)
             }
+            var parts: [RenderNode] = []
             for (place, each) in several.views {
                 var sub = ctx.descend(place)
-                appendChildren(of: each, ctx: &sub, into: &result)
+                appendChildren(of: each, ctx: &sub, into: &parts)
+            }
+            if several.life.isEmpty {
+                result += parts
+            } else {
+                var sub = ctx.descend("whole")
+                var all: any View = _BuiltContent(node: _column(of: parts))
+                for (index, modifier) in several.life.enumerated() { all = modifier._around(all, all: sub.path + "/\(index)") }
+                result.append(buildNode(view: all, ctx: &sub))
             }
             return
         }
@@ -1475,7 +1493,9 @@ func appendChildrenByKind(
         var sub = ctx.descend(typeName(view))
         var parts: [RenderNode] = []
         _trackingObservation(at: ctx.path) {
-            appendChildren(of: _connectedBody(of: view, ctx: ctx), ctx: &sub, into: &parts)
+            let body = _connectedBody(of: view, ctx: ctx)
+            runtime.buildingWholeContent = whole
+            appendChildren(of: body, ctx: &sub, into: &parts)
         }
         if parts.count == 1 {
             if parts[0].buildPath == nil { parts[0].buildPath = sub.path }
@@ -1491,10 +1511,16 @@ func appendChildrenByKind(
 
 /// What a scroll view, a window, a sheet or a navigation stack shows: one
 /// view as it is, and several one below the other, as a `VStack` has them
-/// (measured on iOS 27.2; a sideways scroll view's too).
+/// (measured on iOS 27.2; a sideways scroll view's too). `whole`: what is
+/// around all of it is around it as one (AroundViews.swift).
 @MainActor
-func buildColumn(of view: any View, ctx: inout BuildContext) -> RenderNode {
-    let parts = buildChildren(of: view, ctx: &ctx)
+func buildColumn(of view: any View, ctx: inout BuildContext, whole: Bool = false) -> RenderNode {
+    Runtime.shared.buildingWholeContent = whole
+    return _column(of: buildChildren(of: view, ctx: &ctx))
+}
+
+@MainActor
+private func _column(of parts: [RenderNode]) -> RenderNode {
     if parts.count == 1 { return parts[0] }
     let column = RenderNode(kind: .stack(.vertical))
     column.children = parts

@@ -10,7 +10,13 @@
 //   well, and nothing of the views: a title or a sheet while there is a view,
 //   a change always, its `initial:` as the first view comes. (A sheet is each view's on iOS: they all
 //   present it, and none stays up. Here it is shown.) A toolbar's items are
-//   there once a view, as on iOS.
+//   there once a view, as on iOS. `.onOpenURL` and
+//   `.onReceive` are there without a view too.
+//
+// What is around all a scroll view, a sheet, a cover or a popover shows is
+// around that as one: it appears with it, without a view too, and stays as
+// views in it come and go (`buildColumn(of:ctx:whole:)`, Node.swift). In a
+// window, a navigation stack or a stack it goes by its views, as above.
 //
 // Stacks and other containers follow it through `_severalViews`, a List as it
 // finds its rows (`collectRowSlots`, Scroll.swift).
@@ -24,6 +30,8 @@ protocol _AroundViews: _AroundOneView {
     /// view in its content. Without one most do nothing.
     @MainActor func _alone(shown: Bool) -> (any View)?
     var _rule: _AroundRule { get }
+    /// Whether it does something as its view comes or goes, and nothing else.
+    var _isLife: Bool { get }
     /// Where a modifier that changes only what its content is built in (the
     /// environment, a style) has it built; nil for any other.
     @MainActor func _within(_ ctx: BuildContext) -> BuildContext?
@@ -43,6 +51,7 @@ enum _AroundRule {
 
 extension _AroundViews {
     var _rule: _AroundRule { .each }
+    var _isLife: Bool { false }
     @MainActor func _within(_ ctx: BuildContext) -> BuildContext? { nil }
     @MainActor func _alone(shown: Bool) -> (any View)? { shown ? _around(EmptyView(), all: "") : nil }
 }
@@ -76,6 +85,9 @@ struct _SeveralViews {
     var views: [(place: String, view: any View)] = []
     /// The modifiers in it that work once, around nothing.
     var once: [(place: String, view: any View)] = []
+    /// Around all a scroll view shows: what appears with that and not with
+    /// the views, the innermost first.
+    var life: [any _AroundViews] = []
     /// How many modifiers are around them (each has its own place).
     var depth = 0
 
@@ -83,17 +95,23 @@ struct _SeveralViews {
     mutating func add(_ other: _SeveralViews, under place: String) {
         views += other.views.map { (place + "/" + $0.place, $0.view) }
         once += other.once.map { (place + "/" + $0.place, $0.view) }
+        life += other.life
     }
 
-    /// Each in `modifier`, itself at `path`.
+    /// Each in `modifier`, itself at `path`. `whole`: around all a scroll
+    /// view shows.
     @MainActor
-    func around(_ modifier: any _AroundViews, at path: String) -> _SeveralViews {
+    func around(_ modifier: any _AroundViews, at path: String, whole: Bool = false) -> _SeveralViews {
         var out = self
         out.depth += 1
         let place = "around\(depth)"
+        if whole, modifier._isLife {
+            out.life.append(modifier)
+            return out
+        }
         switch modifier._rule {
         case .once:
-            if let alone = modifier._alone(shown: !views.isEmpty) { out.once.append((place, alone)) }
+            if let alone = modifier._alone(shown: whole || !views.isEmpty) { out.once.append((place, alone)) }
             return out
         case .style:
             out.once = once.map { ($0.place, modifier._around($0.view, all: path)) }
@@ -129,8 +147,9 @@ func _mayStandForSeveral(_ view: any View) -> Bool {
 /// The views `view` stands for in a container when it is a TupleView, a Group,
 /// an `if` or a ForEach, or modifiers over one, or an app's own view whose
 /// body is several; nil for a single view. `ctx`: its place, and what it is in.
+/// `whole`: it is all a scroll view shows (a view in it isn't).
 @MainActor
-func _severalViews(_ view: any View, _ ctx: BuildContext) -> _SeveralViews? {
+func _severalViews(_ view: any View, _ ctx: BuildContext, whole: Bool = false) -> _SeveralViews? {
     // What the view is, known once per type: a cast the type answers no to
     // is a scan of every conformance the first time (a modifier's content
     // is most often an app's own view).
@@ -150,7 +169,7 @@ func _severalViews(_ view: any View, _ ctx: BuildContext) -> _SeveralViews? {
         // (An app's view in it reads the environment it sets.)
         var inner = ctx
         if let env = modifier._within(ctx)?.env { inner.env = env }
-        return _severalViews(modifier._oneView, inner)?.around(modifier, at: ctx.path)
+        return _severalViews(modifier._oneView, inner, whole: whole)?.around(modifier, at: ctx.path, whole: whole)
     }
     // Its body is made here, each time, where its type says that it is
     // several views. One that may be one view (an `if`) is built as one, and
@@ -158,7 +177,7 @@ func _severalViews(_ view: any View, _ ctx: BuildContext) -> _SeveralViews? {
     if kind.isComposite, _bodyIsSeveral(type(of: view)) {
         let body = _trackingObservation(at: ctx.path) { _connectedBody(of: view, ctx: ctx) }
         let place = typeName(view)
-        guard let nested = _severalViews(body, ctx.descend(place)) else { return nil }
+        guard let nested = _severalViews(body, ctx.descend(place), whole: whole) else { return nil }
         var out = _SeveralViews()
         out.add(nested, under: place)
         return out
@@ -186,6 +205,19 @@ func _standsForSeveral(_ type: any View.Type) -> Bool {
     return _bodyIsSeveral(type)
 }
 
+/// What a scroll view shows, built: for what is around all of it.
+struct _BuiltContent {
+    let node: RenderNode
+    typealias Body = Never
+    var body: Never { fatalError("primitive view") }
+}
+
+extension _BuiltContent: _InternalPrimitiveView {
+    @MainActor func makeNode(_ ctx: inout BuildContext) -> RenderNode { node }
+}
+
+extension _BuiltContent: View, _ReusableBuild {}
+
 // MARK: - Appearing together
 
 extension Runtime {
@@ -209,6 +241,12 @@ extension Runtime {
 
 extension _ModifiedView: _AroundViews {
     var _oneView: any View { child }
+    /// What listens for the app (a URL, a shake) listens once, and while there
+    /// is no view yet too: an app may show nothing until its URL has come.
+    private var listens: Bool { descend == "openurl" || descend == "shake" }
+    var _rule: _AroundRule { listens ? .once : .each }
+    var _isLife: Bool { descend == "appear" || descend == "disappear" }
+    func _alone(shown: Bool) -> (any View)? { shown || listens ? _around(EmptyView(), all: "") : nil }
     func _around(_ view: any View, all: String) -> any View {
         var one = _ModifiedView(child: view, descend: descend, pure: pure, configure: configure)
         one.all = self.all ?? all
@@ -237,6 +275,7 @@ extension _ListRowTrait: _AroundViews {
 }
 
 extension _TaskModifier: _AroundViews {
+    var _isLife: Bool { true }
     func _around(_ view: any View, all: String) -> any View {
         _TaskModifier<AnyView>(child: AnyView(view), id: id, priority: priority, action: action, all: self.all ?? all)
     }
@@ -325,6 +364,18 @@ extension _OnChangeView: _AroundViews {
         _OnChangeView<EmptyView, V>(child: EmptyView(), value: value, initial: initial, action: action, shown: shown)
     }
 }
+
+#if canImport(Combine)
+/// (It listens while there is no view too, as `.onOpenURL` does.)
+extension _OnReceiveView: _AroundViews {
+    var _oneView: any View { child }
+    var _rule: _AroundRule { .once }
+    func _around(_ view: any View, all: String) -> any View {
+        _OnReceiveView<AnyView, P>(child: AnyView(view), publisher: publisher, action: action)
+    }
+    func _alone(shown: Bool) -> (any View)? { _around(EmptyView(), all: "") }
+}
+#endif
 
 extension _PresentationModifier: _AroundViews {
     /// (A popover hangs from the view it is around.)

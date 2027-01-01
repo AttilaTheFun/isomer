@@ -172,12 +172,12 @@ extension Runtime {
 
     /// Whether the view at `path` may still be in the tree: its site's node
     /// is alive (or sites are not kept, or a build is under way, or it is the
-    /// root or a view whose body is several rows, which have none). A change
+    /// root or a view whose body is several rows or views, which have none). A change
     /// a view that is gone observed marks nothing: marked, it had the views
     /// still above its place built again.
     func viewMayBeLive(_ path: Substring) -> Bool {
         !keepsRebuildSites || buildingFrame || path == "root" || rebuildSites[String(path)]?.node != nil
-            || multiRowViewPaths.contains(String(path)) || keptNavigationLevel(at: String(path)) != nil
+            || multiRowViewPaths.contains(String(path)) || severalViewPaths.contains(String(path)) || keptNavigationLevel(at: String(path)) != nil
     }
 
     /// Whether builds keep their sites (partial frames possible at all).

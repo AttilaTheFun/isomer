@@ -106,7 +106,7 @@ extension _PresentationModifier: _InternalPrimitiveView {
                     }
                 }
             } else {
-                contentNode = buildColumn(of: makeContent(), ctx: &contentCtx)
+                contentNode = buildColumn(of: makeContent(), ctx: &contentCtx, whole: true)
             }
             Runtime.shared.pendingPresentations.insert(PendingPresentation(
                 id: ctx.path,

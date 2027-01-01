@@ -461,6 +461,7 @@ extension Runtime {
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
+        severalViewPaths = []
         outlineRowPaths = []
         listCells = [:]
         listCellsTouched = []
@@ -613,6 +614,9 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     }
     // Its volatile builds are the view's around it.
     let path = runtime.compositePathStack.removeLast()
+    runtime.severalViewPaths.insert(path)
+    // (A site of when it was one view says that the view is gone.)
+    runtime.rebuildSites[path] = nil
     if runtime.volatileOwnersBuilding.remove(path) != nil {
         runtime.volatileOwnersBuilding.insert(runtime.compositePathStack.last ?? "root")
     }
