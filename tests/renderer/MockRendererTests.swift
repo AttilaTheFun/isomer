@@ -1952,7 +1952,7 @@ struct SizedShapeScreen: View {
 /// ".pathsize" id, "pathFor" empty until it answers), and the path comes
 /// back asked in that size, in the unit square, never the 1×1 shape stretched
 /// to the box (corners of 12 in a 1×1 box are wedges ten times the frame).
-/// The same size again asks the app's `path(in:)` nothing; a proportional
+/// The same shape again asks the app's `path(in:)` nothing; a proportional
 /// shape is asked no size at all.
 @MainActor
 func checkSizedCustomShape(_ mock: MockRenderer) {
@@ -1997,15 +1997,16 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
            "every point is in the unit square, as the shape is in its frame (got \(path))")
     expect(path.hasPrefix("M 0.1 0 "), "the corner starts 12 of 120 in (got \(path.prefix(24)))")
 
-    // The same size again: the app's path(in:) is asked nothing.
-    let calls = cornerSegmentSizedCalls
+    // The same shape encoded again: the app's path(in:) is asked nothing. One
+    // made anew is asked in its size, and once whether it needs one.
+    var calls = cornerSegmentSizedCalls
+    _ = FlatTreeEncoder().encode(root: mock.lastTree!)
+    expect(cornerSegmentSizedCalls == calls, "an unchanged shape is asked nothing (\(cornerSegmentSizedCalls - calls) calls)")
+    calls = cornerSegmentSizedCalls
     Runtime.shared.setNeedsRender()
     Runtime.shared.renderFrame()
     _ = flat()
-    Runtime.shared.setNeedsRender()
-    Runtime.shared.renderFrame()
-    _ = flat()
-    expect(cornerSegmentSizedCalls == calls, "an unchanged size asks path(in:) nothing (\(cornerSegmentSizedCalls - calls) calls)")
+    expect(cornerSegmentSizedCalls - calls <= 2, "one made anew is asked twice at most (\(cornerSegmentSizedCalls - calls) calls)")
 
     // Sizes of shapes long gone are dropped at the limit; the one on screen
     // keeps its own (its id registered, as a renderer installs the tree's
@@ -2017,6 +2018,91 @@ func checkSizedCustomShape(_ mock: MockRenderer) {
     expect(Runtime.shared.pathSizes.count <= Runtime.shared.pathCacheLimit,
            "the sizes kept are bounded (\(Runtime.shared.pathSizes.count))")
     expect(Runtime.shared.pathSizes[id]?.reported == "120.0x36.0", "the shape on screen keeps its size")
+}
+
+/// A level's bar, centred, at least a point high: in the unit square every
+/// level is the whole square.
+struct LevelBar: Shape {
+    var level: SwiftUI.CGFloat
+    func path(in rect: SwiftUI.CGRect) -> Path {
+        let height = max(1, rect.height * level)
+        return Path(SwiftUI.CGRect(x: rect.minX, y: rect.midY - height / 2, width: rect.width, height: height))
+    }
+}
+nonisolated(unsafe) var shownLevel: SwiftUI.CGFloat = 0.2
+struct LevelScreen: View {
+    var body: some View {
+        VStack { LevelBar(level: shownLevel).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+}
+
+/// A shape's new value is drawn at the size its view keeps, also where the
+/// old value and the new are one path in the unit square.
+@MainActor
+func checkShapeValueAtOneSize(_ mock: MockRenderer) {
+    shownLevel = 0.2
+    Runtime.shared.installRootView { LevelScreen() }
+    Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+    let encoder = FlatTreeEncoder()
+    func bar() -> [String: String] {
+        for _ in 0..<2 { Runtime.shared.renderFrame() }
+        guard let tree = mock.lastTree else { return [:] }
+        var buffer = ByteBuffer(bytes: encoder.encode(root: tree))
+        func find(_ node: IsoFlat_Node) -> IsoFlat_Node? {
+            if node.kind == .shape { return node }
+            for index in 0..<node.ch.count { if let found = find(node.ch[index]) { return found } }
+            return nil
+        }
+        guard let shape = find(getRoot(byteBuffer: &buffer) as IsoFlat_Node) else { return [:] }
+        return Dictionary(shape.params.compactMap { entry in entry.key.map { ($0, entry.value ?? "") } }, uniquingKeysWith: { first, _ in first })
+    }
+    Runtime.shared.setNeedsRender()
+    guard let id = bar()["pathSize"] else { expect(false, "a bar with a least height asks the host its size"); return }
+    Runtime.shared.hostViewEvent(id: id, value: "10.0x50.0")
+    for (level, path) in [(0.2, "R 0 0.4 1 0.2"), (0.8, "R 0 0.1 1 0.8"), (0.001, "R 0 0.49 1 0.02"), (0.5, "R 0 0.25 1 0.5")] {
+        shownLevel = SwiftUI.CGFloat(level)
+        Runtime.shared.setNeedsRender()
+        let found = bar()
+        expect(found["path"] == path, "a level of \(level) is \(path) (got \(found["path"] ?? "nil"))")
+    }
+    // The whole height is the same shape in any size: no size needed, and the
+    // next level asks it again.
+    shownLevel = 1
+    Runtime.shared.setNeedsRender()
+    expect(bar()["path"] == "R 0 0 1 1", "the whole height")
+    shownLevel = 0.2
+    Runtime.shared.setNeedsRender()
+    expect(bar()["path"] == "R 0 0.4 1 0.2", "and back from it")
+
+    // Drawn by the shared layout: here, and from the tree as a host that gets
+    // it over the wire does (Linux, Windows), which says the size it gave.
+    let host = StubHost()
+    Runtime.shared.start(host: host, width: 320, height: 480)
+    var drawn: [CGRect] = []
+    for level in [0.2, 0.8, 0.001, 0.5, 1, 0.2] {
+        shownLevel = SwiftUI.CGFloat(level)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        let height = max(1, 480 * level), wanted = CGRect(x: 0, y: 240 - height / 2, width: 320, height: height)
+        func check(_ how: String) {
+            let found = drawn.last
+            expect(found.map { abs($0.minY - wanted.minY) < 0.01 && abs($0.height - wanted.height) < 0.01 } == true,
+                   "a level of \(level) drawn \(how): \(String(describing: found)), not \(wanted)")
+        }
+        host.onRect = { rect, _ in if rect.width == 320 { drawn.append(rect) } }
+        drawn = []
+        Runtime.shared.drawTree(root: mock.lastTree!)
+        check("here")
+        for _ in 0..<2 {
+            let wire = FlatTreeDecoder { id, value in Runtime.shared.hostViewEvent(id: id, value: value) }
+                .decode(bytes: encoder.encode(root: mock.lastTree!))
+            drawn = []
+            Runtime.shared.drawTree(root: wire)
+            Runtime.shared.renderFrame()
+        }
+        check("over the wire")
+    }
+    host.onRect = nil
 }
 
 @MainActor
@@ -5260,6 +5346,7 @@ struct Main {
         checkDecodedMenuLabel(mock)
         checkCustomShape(mock)
         checkSizedCustomShape(mock)
+        checkShapeValueAtOneSize(mock)
         checkDecodedCustomShape(mock)
         checkWindowGround(mock)
         checkPreferredSchemeDrawn(mock)

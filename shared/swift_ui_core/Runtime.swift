@@ -743,12 +743,6 @@ package final class Runtime {
     /// ".pathsize" id, "<w>x<h>" in points, kept as sent (the host draws the
     /// path only once one asked in that same size comes back).
     package var pathSizes: [String: (size: CGSize, reported: String)] = [:]
-    /// Paths asked in a size, by their unit path (the shape and its values)
-    /// and that size, and whether a unit path is proportional: a frame that
-    /// flattens the same shape at the same size again asks the app's
-    /// `path(in:)` nothing. Bounded: emptied when it outgrows `pathCacheLimit`.
-    var sizedPaths: [String: Path] = [:]
-    var proportionalPaths: [String: Bool] = [:]
     package let pathCacheLimit = 512
 
     func recordPathSize(id: String, value: String) {
@@ -761,25 +755,6 @@ package final class Runtime {
             pathSizes = pathSizes.filter { treeHandlers[$0.key] != nil }
         }
         pathSizes[id] = (CGSize(width: w, height: h), value)
-    }
-
-    /// Whether `path` draws as its shape does scaled from the unit square.
-    func isProportional(_ path: Path, key: String) -> Bool {
-        if let known = proportionalPaths[key] { return known }
-        if proportionalPaths.count >= pathCacheLimit { proportionalPaths.removeAll(keepingCapacity: true) }
-        let proportional = path.isProportional()
-        proportionalPaths[key] = proportional
-        return proportional
-    }
-
-    /// `path`'s shape asked in `size`, in the unit square (`Path.unitPath`).
-    func sizedPath(_ path: Path, key: String, size: CGSize) -> Path {
-        let cacheKey = "\(key)@\(Double(size.width))x\(Double(size.height))"
-        if let cached = sizedPaths[cacheKey] { return cached }
-        if sizedPaths.count >= pathCacheLimit { sizedPaths.removeAll(keepingCapacity: true) }
-        let sized = path.unitPath(for: size)
-        sizedPaths[cacheKey] = sized
-        return sized
     }
 
     /// A geometry reader's report, kept by its id: "<w>x<h>", and where its
