@@ -66,6 +66,7 @@ private struct Answers {
         }
         let steps = [["name": "Before", "conclusion": "success"], ["name": "Bazel 8", "conclusion": "success"]]
         #expect(try passed(steps))
+        #expect(try passed([["name": "Every check: Bazel 8 too", "conclusion": "success"]]))
         #expect(try !passed(nil))
         #expect(try !passed([steps[0]]))
         #expect(try !passed([["name": "Bazel 8", "conclusion": "skipped"]]))

@@ -1,7 +1,7 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_interop_hint", "swift_library", "swift_test")
 
-# The release job's steps side by side in its one container
+# A CI job's steps side by side in its one container
 # (.github/workflows/build.yml): lanes, each a row of steps, that wait for
 # each other where they must. The first failure ends them all.
 swift_binary(
@@ -18,8 +18,10 @@ swift_binary(
 swift_library(
     name = "lanes_library",
     srcs = [
+        "Checkouts.swift",
         "Plan.swift",
         "Processes.swift",
+        "PullRequestPlan.swift",
         "ReleasePlan.swift",
         "Runner.swift",
     ],
@@ -46,6 +48,7 @@ swift_test(
     size = "small",
     srcs = [
         "LanesTests.swift",
+        "PullRequestPlanTests.swift",
         "ReleasePlanTests.swift",
     ],
     data = [":lanes"],

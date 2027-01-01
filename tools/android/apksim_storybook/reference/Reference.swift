@@ -96,10 +96,10 @@ struct GitHub {
     }
 
     /// Whether that pull request's job ran this step of its and it passed, so
-    /// that a release of the very same tree needn't run it again. `step`: its
-    /// name, the version it checks in it.
+    /// that a release of the very same tree needn't run it again. `step`: what
+    /// its name has in it, the version it checks among that.
     func passed(step: String, tree: String, mergedAs base: String) throws -> Bool {
-        try passed(tree, mergedAs: base)?.job.steps?.contains { $0.name == step && $0.conclusion == "success" } ?? false
+        try passed(tree, mergedAs: base)?.job.steps?.contains { $0.name.contains(step) && $0.conclusion == "success" } ?? false
     }
 
     private func passed(_ tree: String, mergedAs base: String) throws -> (artifact: Artifact, job: Jobs.Job)? {

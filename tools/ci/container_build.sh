@@ -54,6 +54,9 @@
 #                    serves them: a Nimbus runner)
 #   ISOMER_EXECUTION_LOGS  a folder for Bazel's execution logs (compact),
 #                    to compare two runs' action keys when the cache misses
+#   ISOMER_EXAMPLE_TESTS  web, linux or android: a folder for what was run of
+#                    the examples' tests, in a file of the platform's name: the
+#                    check that none is forgotten takes all three (tools/ci/lanes)
 #   ISOMER_ANDROID_X86_64  pr and all: the Android test APK for x86_64 too
 #   ISOMER_ANDROID_TEST_ABI  verify: the ABI of the Android apps put in
 #                    .ci/platforms for the phone that tests them (x86_64,
@@ -343,7 +346,11 @@ ran $?
 # Without convenience symlinks, and any an earlier build left removed:
 # swiftpkg_isomer is a local repository at the checkout root, so a later
 # fetch copies benchmarks/bazel-* too, links into an execroot it cannot copy.
-if [ "$mode" != headful ]; then
+# With the Linux platforms, or on a Mac: once in a job whose lanes each have
+# a platform.
+bench_tools=()
+if has linux || [ "$(uname -s)" = Darwin ]; then bench_tools=(//tools/bench); fi
+if [ "$mode" != headful ] && { [ ${#bench_tools[@]} -gt 0 ] || has apple; }; then
     rm -f "$root"/benchmarks/bazel-*
     # And, where the Apple platforms are built, its iPhone apps of Isomer, for
     # a device and unsigned. The settings of the builder that name Xcode are
@@ -355,8 +362,9 @@ if [ "$mode" != headful ]; then
         bench_apps=(//tap_counter/isomer:tap_counter_ios //tap_counter/isomer:tap_counter_direct_metal_ios
                     //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios)
     fi
-    (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
-     [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device \
+    (cd "$root/benchmarks" || exit; status=0
+     [ ${#bench_tools[@]} -eq 0 ] || bazel build --experimental_convenience_symlinks=ignore "${bench_tools[@]}" || status=1
+     [ ${#bench_apps[@]} -eq 0 ] || [ $status -ne 0 ] || bazel build -c opt --config=ci_device \
          --experimental_convenience_symlinks=ignore "${bench_apps[@]}" || status=1
      bazel shutdown; exit $status)
     ran $?
@@ -534,10 +542,6 @@ if has android; then
     bazel build --platforms=@isomer//tools/platforms:android_arm64 @isomer//shared/wasm_host:wasmkit_runtime \
         @isomer//shared/wasm_host:mixed_runtime @isomer//frameworks/core_location
     ran $?
-    # The Windows Electron package, zipped by the jar of the hermetic JDK
-    # (x86_64 on Linux, so built beside Android).
-    bazel build //isomer/electron/example_full_react_electron_application:example_windows_package
-    ran $?
     # The checks that build for Android (some for wasm beside it; a
     # third-party library importing SwiftUI and Foundation with no
     # dependency named, through the implicit frameworks of the toolchain; the
@@ -545,7 +549,11 @@ if has android; then
     # and one over SwiftMap among them, and the Android wasm runtime, with
     # library evolution on for the whole build and --@isomer//:library_evolution,
     # for Android and the web).
-    run_tests --test_output=errors //isomer/tests/foundation_networking:networking_test //isomer/tests/cxx_interop:cxx_interop_test \
+    # Beside them, as bazel test builds what is no test too: the Windows
+    # Electron package, zipped by the jar of the hermetic JDK (x86_64 on Linux,
+    # so built beside Android).
+    run_tests --test_output=errors //isomer/electron/example_full_react_electron_application:example_windows_package \
+        //isomer/tests/foundation_networking:networking_test //isomer/tests/cxx_interop:cxx_interop_test \
         //isomer/tests/android_app_attributes:android_app_attributes_test //isomer/tests/android_aar:android_aar_test \
         //isomer/tests/notices:android_notices_test \
         //isomer/tests/android_app_attributes:android_app_permissions_test \
@@ -635,6 +643,24 @@ if has web; then
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
         //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test //isomer/tests/site:all
     ran $?
+    cd "$root"
+    # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
+    # SwiftProtobuf flag on, which records the configuration it came from as
+    # JSON: on every pull request, not only where Apple apps build. With a
+    # feature set, as builds have: --features is a list, which an empty one
+    # never walks.
+    bazel build --nobuild --features=swift.emit_symbol_graph \
+        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
+    ran $?
+    # And every test of the isomer module, by pattern, so that a new one runs
+    # with nothing to add here. With the web, as many of them are wasm, and a
+    # job whose lanes each have a platform runs them once. Bazel leaves out the
+    # manual ones and those of another system (target_compatible_with; the Mac
+    # runs its own: mode mac). Those built for wasm are WASI commands run in
+    # headless Chrome (//tools/wasm/wasi_run_browser).
+    run_tests --test_output=errors --build_tests_only //...
+    ran $?
+    cd "$root/examples"
 fi
 if has linux; then
     # The tests of the Storybooks as apps: the web one is built here and run
@@ -678,26 +704,16 @@ if has linux; then
         EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
         ran $?
     fi
-    # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
-    # SwiftProtobuf flag on, which records the configuration it came from as
-    # JSON: on every pull request, not only where Apple apps build. With a
-    # feature set, as builds have: --features is a list, which an empty one
-    # never walks.
-    bazel build --nobuild --features=swift.emit_symbol_graph \
-        --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
-    ran $?
-    # And every test of the isomer module, by pattern, so that a new one runs
-    # with nothing to add here. Bazel leaves out the manual ones and those of
-    # another system (target_compatible_with; the Mac runs its own: mode
-    # mac). Those built for wasm are WASI commands run in headless Chrome
-    # (//tools/wasm/wasi_run_browser).
-    run_tests --test_output=errors --build_tests_only //...
-    ran $?
     cd "$root/examples"
 fi
 # The examples have no such pattern, as each platform takes flags of its own:
 # a test that neither ran above nor is listed as run elsewhere fails here.
-if has web && has linux && has android; then
+if [ -n "${ISOMER_EXAMPLE_TESTS:-}" ]; then
+    mkdir -p "$ISOMER_EXAMPLE_TESTS" || ran 1
+    for platform in web linux android; do
+        ! has $platform || printf "%s\n" ${example_tests[@]+"${example_tests[@]}"} > "$ISOMER_EXAMPLE_TESTS/$platform" || ran 1
+    done
+elif has web && has linux && has android; then
     swift "$root/tools/ci/check_example_tests.swift" "${example_tests[@]}"
     ran $?
     swift "$root/tools/ci/check_package_lists.swift"
