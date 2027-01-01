@@ -846,3 +846,16 @@ own changes, and this page gathers them.
   stack the first two ran once a view. With no view in the group they don't
   run: put one on the stack or list itself if it is to load what the group
   shows.
+
+## From 0.90 to 0.91
+
+- **A picture takes SwiftUI's size everywhere.** `.resizable()` alone stretches
+  it over what it is offered; it kept its proportions. Add `.scaledToFit()` or
+  `.scaledToFill()` where it should. One that isn't `.resizable()` is its own
+  size, also in a smaller frame, which it spills over; some platforms shrank
+  it. `.scaledToFit()` grows a small picture to the room there is, and
+  `.scaledToFill()` shows beyond its frame: `.clipped()` or a rounded clip cuts
+  it.
+- **The `scale:` of `Image(_:scale:label:)`, `Image(decorative:scale:)` and
+  `AsyncImage(url:scale:)` counts:** it was ignored. A picture with three
+  pixels to a point is a third as large.

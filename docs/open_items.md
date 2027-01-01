@@ -170,6 +170,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 
 ## The web (T2)
 
+- **A `.scaledToFill()` picture with no frame around it** takes its share of a
+  stack here and on Android; SwiftUI counts all of what it covers, so what is
+  beside it moves out. In Safari and Firefox what is beyond its share is cut
+  (they take no `overflow: visible` on an image). And a `.scaledToFit()`
+  picture above one that stretches takes the height it wants, not half.
 - **The web's fastbuild overflows the stack** (the Storybook's: "RangeError: Maximum call stack size exceeded", a
   WebAssembly native stack overflow, in FlatTreeEncoder's flatten); `-c
   opt` builds work and are what ships.
