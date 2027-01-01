@@ -272,3 +272,72 @@ func checkAroundWholeContent(_ mock: MockRenderer) {
         expect(got == wanted, "what is around all of \(name) (got \(got))")
     }
 }
+
+/// A view that comes to no view, to one or to two, by a model of its own.
+@MainActor
+private struct Several: View {
+    @ObservedObject var model: Around
+    var body: some View {
+        if model.count > 0 { Text("First \(model.key)") }
+        if model.count > 1 { Text("Second") }
+    }
+}
+
+private struct SeveralRows: View {
+    @ObservedObject var rows: SeveralModels
+    var body: some View {
+        VStack {
+            Text("Top")
+            ForEach(rows.shown, id: \.self) { row in HStack { Text("Row"); Several(model: rows.models[row]) } }
+        }
+    }
+}
+
+@MainActor
+private final class SeveralModels: ObservableObject {
+    let models = (0 ..< 1000).map { _ in Around() }
+    @Published var shown: [Int] = []
+}
+
+/// The views kept in mind as several go with them: a thousand rows come and
+/// go, and what a gone one observed asks for nothing, a living one's still
+/// does, in a row that was reused meanwhile too.
+@MainActor
+func checkViewsOfSeveralGone(_ mock: MockRenderer) {
+    Renderer.bind(levelsRenderer(keeps: true, SentPatches()))
+    defer { Renderer.bind(mock) }
+    let runtime = Runtime.shared
+    func settle() { var n = 0; while runtime.wantsFrame && n < 40 { runtime.renderFrame(); n += 1 } }
+    func shows(_ text: String) -> Bool { findTextInTree(runtime.retainedTree!, text) }
+    let rows = SeveralModels()
+    runtime.installRootView { SeveralRows(rows: rows).id("several gone") }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    settle()
+    let before = runtime.severalViewPaths.count
+    for start in stride(from: 1, to: 1000, by: 111) {
+        rows.shown = [0] + Array(start ..< min(start + 111, 1000))
+        settle()
+        expect(runtime.severalViewPaths.count == before + rows.shown.count, "the rows there are kept in mind (\(runtime.severalViewPaths.count - before) of \(rows.shown.count))")
+    }
+    rows.shown = [0]
+    settle()
+    expect(runtime.severalViewPaths.count == before + 1, "and no row that went (\(runtime.severalViewPaths.count - before) of 1)")
+    rows.models[500].count = 2
+    expect(!runtime.wantsFrame, "a gone row's model asks for no frame")
+    rows.models[0].count = 2
+    settle()
+    expect(shows("First 0") && shows("Second"), "a living row's does, reused as the others went")
+    rows.models[0].count = 1
+    settle()
+    expect(shows("First 0") && !shows("Second") && runtime.severalViewPaths.count == before, "one view again, it has a place of its own")
+    rows.models[0].key = 7
+    settle()
+    expect(shows("First 7"), "and follows its model there")
+    rows.models[0].count = 0
+    settle()
+    rows.shown = []
+    settle()
+    expect(!shows("First 7") && runtime.severalViewPaths.count == before, "none, and then gone")
+    rows.models[0].count = 1
+    expect(!runtime.wantsFrame, "what it observed asks for nothing now")
+}

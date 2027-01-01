@@ -5261,7 +5261,7 @@ struct Main {
         checkPreferredSchemeRead(mock)
         checkSurfaceMargins(mock)
         checkOpenURL(mock)
-    checkOpenURLBeforeAnyView()
+        checkOpenURLBeforeAnyView()
         checkLink(mock)
         checkRegistrationReplay(mock)
         checkToolbarContent(mock)

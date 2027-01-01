@@ -566,6 +566,7 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
     let effects = runtime.popFrameEffects()
     runtime.noteStateReads(path: ctx.path, runtime.stateReadStack.removeLast())
     runtime.compositePathStack.removeLast()
+    if !runtime.severalViewPaths.isEmpty { runtime.severalViewPaths.remove(ctx.path) }
     if let stacks = build.stacks, ctx.path != "root" {
         // Its node is also the one an inner view's build ended with: that
         // view is built with this one (InPlace.swift).

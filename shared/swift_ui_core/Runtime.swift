@@ -1784,8 +1784,9 @@ package final class Runtime {
     var multiRowViewPaths: Set<String> = []
     /// The views in stacks and the like that came to no view or to several:
     /// such a view has no site (InPlace.swift), and a change it observes
-    /// still counts.
-    var severalViewPaths: Set<String> = []
+    /// still counts. Out again as it comes to one view, and with its state
+    /// as it goes (`dropState`).
+    package internal(set) var severalViewPaths: Set<String> = []
     /// The rows of a List's `ForEach` that turned out to hold a disclosure
     /// group, by their places: looked into as the rows are collected, so the
     /// group's rows are counted among the list's (how many it has, and which

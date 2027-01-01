@@ -223,6 +223,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   types where Apple's are classes, and public underscored host hooks.
   parity.py reports it as a known gap without failing `--check`
   (tools/parity/reasons/ImageIO.json says what the fix is).
+- **`.onAppear` and `.task` around an `if` in an `.overlay` or a tab.** In
+  SwiftUI (iOS 27.2) they run at once around all an overlay shows, with no
+  view there yet, and in a tab with its first view; in Isomer an overlay's
+  wait for a view and a tab's run at once.
 - **`.keyboardType(_:)` on the drawn renderers**: Compose and the web's DOM
   renderer show the keyboard a field asks for; where Isomer draws the field
   itself (the GPU renderer, on Android and the web) its typing overlay still
