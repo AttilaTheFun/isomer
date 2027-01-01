@@ -279,26 +279,26 @@ export const Tags = {
 };
 
 export class BlobWriter {
-  chunks = [];
+  /** What is written so far is the first `used` bytes; the rest is room. */
+  room = new Uint8Array(64);
+  view = new DataView(this.room.buffer);
+  used = 0;
 
   i32(value) {
-    const b = new DataView(new ArrayBuffer(4));
-    b.setInt32(0, value, true);
-    this.push(new Uint8Array(b.buffer));
+    const at = this.take(4);
+    this.view.setInt32(at, value, true);
     return this;
   }
 
   i64(value) {
-    const b = new DataView(new ArrayBuffer(8));
-    b.setBigInt64(0, value, true);
-    this.push(new Uint8Array(b.buffer));
+    const at = this.take(8);
+    this.view.setBigInt64(at, value, true);
     return this;
   }
 
   f64(value) {
-    const b = new DataView(new ArrayBuffer(8));
-    b.setFloat64(0, value, true);
-    this.push(new Uint8Array(b.buffer));
+    const at = this.take(8);
+    this.view.setFloat64(at, value, true);
     return this;
   }
 
@@ -318,12 +318,30 @@ export class BlobWriter {
     return this.i32(tag).i32(bytes.length).bytes(bytes);
   }
 
+  /** Copied at once, so what the caller does to them later changes nothing. */
   push(bytes) {
-    for (const byte of bytes) this.chunks.push(byte);
+    const at = this.take(bytes.length);
+    this.room.set(bytes, at);
+  }
+
+  /** The place of the next `count` bytes, with room for them: at least twice
+   * as much as before when there is none, so that many small writes copy
+   * what is there seldom. To be asked before `room` or `view` is named, which
+   * it may replace. */
+  take(count) {
+    const at = this.used;
+    this.used += count;
+    if (this.used > this.room.length) {
+      const before = this.room;
+      this.room = new Uint8Array(Math.max(this.used, 2 * before.length));
+      this.room.set(before.subarray(0, at));
+      this.view = new DataView(this.room.buffer);
+    }
+    return at;
   }
 
   data() {
-    return new Uint8Array(this.chunks);
+    return this.room.slice(0, this.used);
   }
 }
 

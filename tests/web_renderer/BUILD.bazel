@@ -339,6 +339,14 @@ js_test(
     entry_point = "guest_host_test.mjs",
 )
 
+# What is written for a Swift call, byte for byte, and how long a big one takes.
+js_test(
+    name = "ffi_writer_test",
+    size = "small",
+    data = [":hot_host_modules"],
+    entry_point = "ffi_writer_test.mjs",
+)
+
 # An app's first screen as HTML in its site's page (tools/wasm/prerender).
 genrule(
     name = "prerender_modules",

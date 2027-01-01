@@ -92,7 +92,9 @@ export declare const Tags: {
 };
 
 export declare class BlobWriter {
-  private chunks;
+  private room;
+  private view;
+  private used;
   i32(value: number): this;
   i64(value: bigint): this;
   f64(value: number): this;
@@ -102,6 +104,7 @@ export declare class BlobWriter {
    * NAME (aux is the name's byte length, the name follows). */
   typeHeader(tag: number, name: string): this;
   private push;
+  private take;
   data(): Uint8Array;
 }
 
