@@ -84,7 +84,8 @@ The macros are declared only by **Swift 6.4 and later**:
 `wasm/libraries/hot_swift_ui` never declares them
 (`-DISOMER_NO_SWIFTUI_MACROS`). It is the SwiftUI Shaker's compilers
 build against, in a browser or on an iPhone, and no compiler plugin can run
-there.
+there. A `wasm_sdk_bundle` of the whole SwiftUI for such a compiler leaves
+them out with `swiftui_macros = False`.
 
 ## Checks
 

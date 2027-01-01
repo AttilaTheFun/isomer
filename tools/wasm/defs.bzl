@@ -512,6 +512,28 @@ def icu_data_library(name, wasm, drop = ICU_DROP, locales = None, visibility = N
         visibility = visibility,
     )
 
+def web_runtime(name, bridge, **kwargs):
+    """The scripts of a page that starts a wasm app on Isomer, as a directory.
+
+    It has what an `isomer_web_app` site has but its page, its assets and the
+    app's wasm: `app_bridge.js` (`bridge`: the bindings, `ffi_generate`'s),
+    the runtime it imports, hot_host.js, and `runtime/`, boot.js among them.
+    `@isomer//wasm/libraries/swift_ui:web_runtime` is the one for an app
+    that adds no bindings of its own.
+    """
+    assemble_directory(
+        name = name,
+        spec = {
+            bridge: "app_bridge.js",
+            Label("//swift_ffi/runtime/js:swift_ffi_runtime.js"): "swift_ffi_runtime.js",
+            Label("//wasm/libraries/swift_ui:runtime/hot_host.js"): "hot_host.js",
+        } | {
+            js: "runtime/" + ("isomer_metal_webgpu.js" if js.name == "runtime_js" else js.name.removeprefix("runtime/"))
+            for js in _ISO_RUNTIME_JS
+        },
+        **kwargs
+    )
+
 def isomer_web_app(
         name,
         swift_library,
@@ -721,6 +743,29 @@ _wasm_platform_transition = transition(
     implementation = _wasm_platform_transition_impl,
     inputs = ["//command_line_option:platforms"],
     outputs = ["//command_line_option:platforms"],
+)
+
+_PER_MODULE_SWIFTCOPT = str(Label("@rules_swift//swift:per_module_swiftcopt"))
+
+# The core of SwiftUI in Isomer's Swift package, by the label rules_swift
+# reads its copts under (tools/library_evolution/defs.bzl).
+_NO_SWIFTUI_MACROS = "{}=-DISOMER_NO_SWIFTUI_MACROS".format(
+    Label("@swiftpkg_isomer//:IsomerSwiftUICore.rspm.__impl"),
+)
+
+def _wasm_sdk_transition_impl(settings, attr):
+    copts = list(settings[_PER_MODULE_SWIFTCOPT])
+    if not attr.swiftui_macros and _NO_SWIFTUI_MACROS not in copts:
+        copts.append(_NO_SWIFTUI_MACROS)
+    return {
+        "//command_line_option:platforms": [attr.platform],
+        _PER_MODULE_SWIFTCOPT: copts,
+    }
+
+_wasm_sdk_transition = transition(
+    implementation = _wasm_sdk_transition_impl,
+    inputs = [_PER_MODULE_SWIFTCOPT],
+    outputs = ["//command_line_option:platforms", _PER_MODULE_SWIFTCOPT],
 )
 
 _SWIFT_TOOLCHAIN_TYPE = Label("@rules_swift//toolchains:toolchain_type")
@@ -1017,11 +1062,18 @@ wasm_sdk_bundle = rule(
     implementation = _wasm_sdk_bundle_impl,
     attrs = {
         "deps": attr.label_list(
-            cfg = _wasm_platform_transition,
+            cfg = _wasm_sdk_transition,
             providers = [SwiftInfo, CcInfo],
             mandatory = True,
         ),
         "platform": attr.label(mandatory = True),
+        "swiftui_macros": attr.bool(
+            default = True,
+            doc = "Off for an SDK whose compiler can run no compiler plugin " +
+                  "(one in a browser or on a phone): SwiftUI in it declares " +
+                  "`State` as the property wrapper alone and has no `@Entry` " +
+                  "(docs/swiftui_macros.md).",
+        ),
         "sdk_foundation": attr.bool(
             default = True,
             doc = "Carry the registered wasm Swift SDK's Foundation, CoreGraphics " +
