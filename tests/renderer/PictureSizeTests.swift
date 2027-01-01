@@ -81,6 +81,116 @@ private struct Clipped: View {
     }
 }
 
+/// Frames that need more room than their place has, aligned in it at the
+/// start, in the middle and at the end, and where SwiftUI has the one marked
+/// "beyond" (iOS 27.2 and macOS 27.0.1). Whatever holds a frame of a size is
+/// at least as large; where it lies is for the first frame of a size around it
+/// (and a flexible frame, `maxWidth: .infinity`, is as large as what it holds).
+private struct OverfullPlace {
+    var name: String
+    /// Along the height, in 40 by 60; else the width, in 160 by 30.
+    var down = false
+    var width: Double { name == "shapes" ? 370 : down ? 40 : 160 }
+    var height: Double { name == "shapes" ? 82 : down ? 60 : 30 }
+    var wanted: [[Double]]
+
+    static func sides(_ down: Bool) -> [Alignment] { down ? [.top, .center, .bottom] : [.leading, .center, .trailing] }
+
+    static func across(_ name: String, _ xs: [Double], y: Double = 10, width: Double = 80, height: Double = 10) -> OverfullPlace {
+        OverfullPlace(name: name, wanted: xs.map { [$0, y, width, height] })
+    }
+    static func down(_ name: String, _ ys: [Double], x: Double = 15, width: Double = 10, height: Double = 40) -> OverfullPlace {
+        OverfullPlace(name: name, down: true, wanted: ys.map { [x, $0, width, height] })
+    }
+    static let all = [
+        across("row", [112, 96, 80]), across("wide", [0, -120, -240], width: 400),
+        across("maxrow", [96, 96, 96]), across("maxwide", [-120, -120, -120], width: 400),
+        across("zrow", [96, 96, 96]), across("overrow", [112, 96, 80]),
+        across("stack", [-20, 70, 160], y: 3, width: 20, height: 5), across("stackrow", [92, 96, 100]),
+        across("leadrow", [112, 112, 112], y: 13.5), across("padrow", [122, 96, 70]),
+        across("inrow", [112, 95, 78]), across("backrow", [112, 96, 80]),
+        across("shapes", [289, 289, 289], y: 19, width: 70, height: 44),
+        // (A least width of its own, round what is sized by what is around it.)
+        across("minreader", [0, -120, -240], width: 400), across("minfits", [0, -120, -240], width: 400),
+        across("minposition", [0, -120, -240], width: 400), across("mingrid", [0, -120, -240], width: 400),
+        down("column", [62, 41, 20]), down("tall", [0, -70, -140], height: 200),
+        down("maxcolumn", [41, 41, 41]), down("maxtall", [-70, -70, -70], height: 200),
+        down("zcolumn", [41, 41, 41]),
+        down("besides", [-21, 20, 61], x: 11.5, width: 5, height: 20), down("besidescolumn", [41, 41, 41], x: 18.5),
+    ]
+}
+
+private struct Overfull: View {
+    let place: String, side: Alignment
+
+    func row(_ marked: String = "beyond") -> some View {
+        HStack(spacing: 12) {
+            Color.blue.frame(width: 100, height: 10)
+            one(80, 10, marked)
+        }
+    }
+    func column(_ marked: String = "beyond") -> some View {
+        VStack(spacing: 12) {
+            Color.blue.frame(width: 10, height: 50)
+            one(10, 40, marked)
+        }
+    }
+    func one(_ width: Double, _ height: Double, _ marked: String = "beyond") -> some View {
+        (marked == "beyond" ? Color.red : Color.green).frame(width: width, height: height).accessibilityIdentifier(marked)
+    }
+
+    func least(_ view: some View) -> some View {
+        view.frame(height: 10).background(Color.red).accessibilityIdentifier("beyond").frame(width: 160, height: 30, alignment: side)
+    }
+
+    @ViewBuilder var body: some View { if OverfullPlace.all.first(where: { $0.name == place })!.down { down } else { across } }
+    @ViewBuilder var across: some View {
+        switch place {
+        case "row": row().frame(width: 160, height: 30, alignment: side)
+        case "wide": one(400, 10).frame(width: 160, height: 30, alignment: side)
+        case "maxrow": row().frame(maxWidth: .infinity, alignment: side).frame(width: 160, height: 30)
+        case "maxwide": one(400, 10).frame(maxWidth: .infinity, alignment: side).frame(width: 160, height: 30)
+        case "zrow": ZStack(alignment: side) { Color.gray; row() }.frame(width: 160, height: 30)
+        case "overrow": Color.gray.overlay(alignment: side) { row() }.frame(width: 160, height: 30)
+        case "stack", "stackrow":
+            VStack(alignment: side.horizontal, spacing: 2) {
+                one(20, 5, place == "stack" ? "beyond" : "")
+                row(place == "stack" ? "" : "beyond")
+                one(200, 5, "")
+            }.frame(width: 160, height: 30)
+        case "leadrow":
+            VStack(alignment: side.horizontal, spacing: 2) { one(20, 5, ""); row() }.frame(width: 160, height: 30, alignment: .leading)
+        case "padrow": row().padding(10).frame(width: 160, height: 30, alignment: side)
+        case "inrow": HStack(spacing: 2) { row(); Spacer(minLength: 0) }.frame(width: 160, height: 30, alignment: side)
+        case "minreader": least(GeometryReader { _ in Color.clear }.frame(minWidth: 400))
+        case "minfits": least(ViewThatFits { one(20, 10, "") }.frame(minWidth: 400))
+        case "minposition": least(one(20, 10, "").position(x: 10, y: 5).frame(minWidth: 400))
+        case "mingrid": least(Grid { GridRow { one(20, 10, "") } }.frame(minWidth: 400))
+        case "shapes":
+            HStack(spacing: 12) {
+                ForEach(0..<3, id: \.self) { _ in one(50, 50, "") }
+                one(80, 40, "")
+                one(70, 44)
+            }.padding(16).frame(width: 370, height: 82)
+        default: row().background(Color.yellow).frame(width: 160, height: 30, alignment: side)
+        }
+    }
+    @ViewBuilder var down: some View {
+        switch place {
+        case "column": column().frame(width: 40, height: 60, alignment: side)
+        case "tall": one(10, 200).frame(width: 40, height: 60, alignment: side)
+        case "maxcolumn": column().frame(maxHeight: .infinity, alignment: side).frame(width: 40, height: 60)
+        case "maxtall": one(10, 200).frame(maxHeight: .infinity, alignment: side).frame(width: 40, height: 60)
+        case "zcolumn": ZStack(alignment: side) { Color.gray; column() }.frame(width: 40, height: 60)
+        default:
+            HStack(alignment: side.vertical, spacing: 2) {
+                one(5, 20, place == "besides" ? "beyond" : "")
+                column(place == "besides" ? "" : "beyond")
+            }.frame(width: 40, height: 60)
+        }
+    }
+}
+
 private struct Bare: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
@@ -237,6 +347,14 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
             let tree = show(Clipped(name: clip.name), width: 160, height: 120)
             pages += "clip|\(clip.name)|seen|160|120|\(seen)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
         }
+        for place in OverfullPlace.all {
+            for (at, side) in OverfullPlace.sides(place.down).enumerated() {
+                let tree = show(Overfull(place: place.name, side: side), width: place.width, height: place.height)
+                let placed = place.wanted[at].map { String($0) }.joined(separator: " ")
+                pages += "\(place.name)|\(["start", "middle", "end"][at])|beyond|\(place.width)|\(place.height)|\(placed)|"
+                pages += Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString() + "\n"
+            }
+        }
         do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
         return
     }
@@ -249,6 +367,25 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
         for (name, place) in [("beyond", wanted), ("word", word)] {
             let frame = views.first { $0.identifier == name }?.frame
             expect(near(frame, place), "a colour beyond its scroll's edges: \(name) (\(String(describing: frame)), not \(place))")
+        }
+    }
+
+    // The one marked is the red one: an identifier doesn't go over the wire.
+    // (200 points of window around each place: what is out of it isn't drawn.)
+    var red: CGRect?
+    host.onRect = { rect, color in
+        if color.red > 0.9, color.green < 0.4, color.blue < 0.4 { red = rect.offsetBy(dx: -200, dy: -200) }
+    }
+    defer { host.onRect = nil }
+    for place in OverfullPlace.all {
+        for (at, side) in OverfullPlace.sides(place.down).enumerated() {
+            let tree = show(Overfull(place: place.name, side: side), width: place.width + 400, height: place.height + 400)
+            for (how, root) in [("here", tree), ("over the wire", FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: tree)))] {
+                red = nil
+                runtime.drawTree(root: root)
+                expect(near(red, place.wanted[at]),
+                       "more than fits: \(place.name), \(["start", "middle", "end"][at]), \(how) (\(String(describing: red)), not \(place.wanted[at]))")
+            }
         }
     }
 

@@ -89,6 +89,26 @@ for (const [name, [tree, expected]] of Object.entries(cases)) {
   }
 }
 
+// A minimum of its own stands on a node of any kind. (Isomer's guest sends it
+// on a box around those that are sized by what is around them.)
+const word = { k: "text", v: "Words", size: 17 };
+for (const [name, node] of Object.entries({
+  "a box": { k: "box", params: {}, ch: [word] },
+  "a reader": { k: "box", params: { geo: "size" }, ch: [word] },
+  "a positioned view": { k: "box", params: { posX: "10", posY: "10" }, ch: [word] },
+  "a list's header": { k: "box", params: { cell: "header" }, ch: [word] },
+  "one of several that fits": { k: "box", params: { fits: "h" }, ch: [word] },
+  "a grid": { k: "stack", axis: "v", params: { grid: "1" }, ch: [word] },
+  "a column": { k: "stack", axis: "v", params: {}, ch: [word] },
+})) {
+  const container = body.appendChild(new FakeNode("div"));
+  const params = { ...node.params, minW: "400", minH: "200", a11yId: "least" };
+  createDOMTreeRenderer({ container, sendEvent: () => {} }).render(column({ ...node, params }));
+  await committed();
+  const found = container.all().find((element) => element.attributes["data-testid"] === "least");
+  check(`the least of ${name}`, found && [parseFloat(found.style.minWidth), parseFloat(found.style.minHeight)], [400, 200]);
+}
+
 // A vertical scroll goes only up and down.
 {
   const container = body.appendChild(new FakeNode("div"));

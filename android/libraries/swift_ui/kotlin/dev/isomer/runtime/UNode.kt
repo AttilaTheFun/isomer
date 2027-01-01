@@ -42,9 +42,53 @@ class UNode internal constructor(
             children.any { it.attrs.params.str("layer").isEmpty() && it.holdsReader }
     }
 
+    /** How large the node is whatever its room, in points: a frame's own
+     *  size, and a stack's, a padding's or a background's of the frames in
+     *  it. (SwiftUI's stacks are never smaller than that; the first frame of
+     *  a size around one that is longer says, by its alignment, over which
+     *  edge it goes.) Null for what gives way, a word or a resizable picture,
+     *  and for a picture of its own size, which only its layout knows. */
+    internal val rigid: RigidSize? by lazy(LazyThreadSafetyMode.NONE) {
+        val p = attrs.params
+        var w = 0.0
+        var h = 0.0
+        // (Sized by what is around them: a GeometryReader, a `.position`, a
+        // row of a list, a screen with a bar; and by its own layout a Grid.
+        // Of a `ViewThatFits` only one is drawn.)
+        if ((attrs.kind == "box" || attrs.kind == "stack") && NOT_RIGID.none(p::has)) {
+            val content = children.filter { !it.attrs.params.has("layer") }
+            val along = if (attrs.kind == "stack") attrs.axis else ""
+            for (c in content) {
+                val of = c.rigid ?: continue
+                w = if (along == "h") w + of.width else maxOf(w, of.width)
+                h = if (along == "v") h + of.height else maxOf(h, of.height)
+            }
+            val gaps = (attrs.spacing ?: 8.0) * (content.size - 1)
+            if (along == "h" && w > 0) w += gaps
+            if (along == "v" && h > 0) h += gaps
+            attrs.padding?.let {
+                if (w > 0) w += it[1] + it[3]
+                if (h > 0) h += it[0] + it[2]
+            }
+            p.str("maxW").toDoubleOrNull()?.let { w = minOf(w, it) }
+            p.str("maxH").toDoubleOrNull()?.let { h = minOf(h, it) }
+        }
+        // (Its own minimum is its own, whatever it is.)
+        p.str("minW").toDoubleOrNull()?.let { w = maxOf(w, it) }
+        p.str("minH").toDoubleOrNull()?.let { h = maxOf(h, it) }
+        attrs.width?.let { w = it }
+        attrs.height?.let { h = it }
+        if (w > 0 || h > 0) RigidSize(w, h) else null
+    }
+
     // Identity is the node's equality (the default): mutableStateOf's
     // structural policy then sees an unchanged root as unchanged.
 }
+
+/** See [UNode.rigid]; 0 where the node gives way. */
+internal class RigidSize(val width: Double, val height: Double)
+
+private val NOT_RIGID = listOf("geo", "posX", "cell", "inset", "grid", "gridRow", "fits", "spanKeys")
 
 /** The live values of a node's drawn transform and opacity, read in the
  *  draw phase (`graphicsLayer {}`), written by a patch that changes nothing

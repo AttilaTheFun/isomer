@@ -543,6 +543,7 @@ private fun baseModifier(node: UNode, extra: Modifier, events: IsoEvents, densit
             align = bias?.let { androidx.compose.ui.BiasAlignment.Vertical(it.verticalBias) } ?: Alignment.CenterVertically,
             unbounded = true)
     }
+    node.rigid?.let { m = m.then(RigidFrame(it.width.dp, it.height.dp, overflow)) }
     // `.offset` / `.scaleEffect` / `.rotationEffect`: drawn moved, scaled or
     // turned, as SwiftUI's are, without changing the layout around them.
     // The values are read here, in the layer's block (the draw phase), from
@@ -1017,14 +1018,29 @@ private fun EllipsizedLine(text: String, m: Modifier, style: TextStyle, mode: St
     )
 }
 
+/** Whether a view is as wide as it is, however little its row has: a frame of
+ *  a width, a picture of its own size, and either in padding or a background. */
+private fun rigidWidth(c: UNode): Boolean {
+    val j = c.attrs
+    if (j.width != null) return true
+    if (j.kind == "image") return !j.resizable
+    if (j.kind != "box" || j.params.has("maxW") || j.expandW) return false
+    val content = c.children.filter { !it.attrs.params.has("layer") }
+    return content.size == 1 && rigidWidth(content[0])
+}
+
 @Composable
 private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val j = n.attrs
+    // Wider than its room for a picture of its own size (RigidFrame has the
+    // frames'), it lies over the edges as its parent aligns it.
+    val overflow = (LocalOverflowAlignment.current as? androidx.compose.ui.BiasAlignment)?.horizontalBias ?: 0f
     val spacingPx = with(LocalDensity.current) { j.spacing.orElse(8.0).dp.roundToPx() }
     val vertical = j.alignV
     val children = n.children
     val greedy = children.map { c -> greedyChild(c, vertical = false) && bw }
     val upright = children.map { c -> holdsUpright(c) }
+    val rigid = children.map { rigidWidth(it) }
     Layout(
         content = {
             CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
@@ -1054,7 +1070,7 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // priority the least flexible first.
         val priority = children.map { it.attrs.params.str("layoutPriority")?.toDoubleOrNull() ?: 0.0 }
         val flexible = (0 until count).filter { !greedy[it] && it !in lines }.sortedWith(
-            compareByDescending<Int> { priority[it] }.thenBy { i ->
+            compareByDescending<Int> { priority[it] }.thenBy { if (rigid[it]) 0 else 1 }.thenBy { i ->
                 val mm = measurables[i]
                 mm.maxIntrinsicWidth(childHeight) - mm.minIntrinsicWidth(childHeight)
             })
@@ -1073,8 +1089,9 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
             val later = order.drop(at + 1)
             val reserved = later.filter { priority[it] < priority[i] }.sumOf { minimum[it] }
             val peers = 1 + later.count { priority[it] == priority[i] && !(allFit && ideal[it] > 0) }
-            val proposal = if (allFit && ideal[i] > 0) ideal[i]
+            val share = if (allFit && ideal[i] > 0) ideal[i]
                 else if (bounded) ((remaining - reserved).coerceAtLeast(0) / peers) else Int.MAX_VALUE
+            val proposal = maxOf(share, if (rigid[i]) minimum[i] else children[i].rigid?.width?.dp?.roundToPx() ?: 0)
             val pl = measurables[i].measure(Constraints(0, if (bounded) proposal.coerceAtLeast(0) else Constraints.Infinity, 0, childHeight))
             placeables[i] = pl
             if (bounded) remaining = (remaining - pl.width).coerceAtLeast(0)
@@ -1104,8 +1121,9 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         val width = if (constraints.hasBoundedWidth && (greedyIndices.isNotEmpty() || j.growW)) constraints.maxWidth
             else (placeables.sumOf { it?.width ?: 0 } + gaps).coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (placeables.maxOfOrNull { it?.height ?: 0 } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val beyond = placeables.sumOf { it?.width ?: 0 } + gaps - width
         layout(width, height) {
-            var x = 0
+            var x = if (beyond > 0) -(beyond * (1 + overflow) / 2).roundToInt() else 0
             for (i in 0 until count) {
                 val pl = placeables[i] ?: continue
                 val y = when (vertical) { "top" -> 0; "bottom" -> height - pl.height; else -> (height - pl.height) / 2 }
@@ -1627,7 +1645,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
                 // `.scrollDisabled(true)`: laid out the same, not scrollable.
                 val scrollEnabled = j.params.str("scrollDisabled") != "1"
                 Row(m.horizontalScroll(rememberScrollState(), enabled = scrollEnabled), verticalAlignment = Alignment.CenterVertically) {
-                    CompositionLocalProvider(LocalInScroll provides true) {
+                    CompositionLocalProvider(LocalInScroll provides true, LocalOverflowAlignment provides Alignment.Center) {
                         for ((i, c) in n.children.withIndex()) key(childKey(c, i)) { IsoNode(c, Modifier, boundedW = false, boundedH = bh) }
                     }
                 }
@@ -2056,7 +2074,37 @@ private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
         }
         return
     }
-    Box(Modifier.matchParentSize(), contentAlignment = alignment) { IsoNode(c, m, bw, bh) }
+    Box(Modifier.matchParentSize(), contentAlignment = alignment) {
+        CompositionLocalProvider(LocalOverflowAlignment provides alignment) { IsoNode(c, m, bw, bh) }
+    }
+}
+
+/** At least [width] by [height] (a node's `rigid`) however little room there
+ *  is, which its parent goes on counting it as; the rest lies over the room's
+ *  edges as [align] says. */
+private data class RigidFrame(val width: Dp, val height: Dp, val align: Alignment) : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints.copy(
+            maxWidth = maxOf(constraints.maxWidth, width.roundToPx().coerceAtMost(LONGEST)),
+            maxHeight = maxOf(constraints.maxHeight, height.roundToPx().coerceAtMost(LONGEST))))
+        val room = IntSize(minOf(placeable.width, constraints.maxWidth), minOf(placeable.height, constraints.maxHeight))
+        return layout(room.width, room.height) {
+            placeable.place(align.align(IntSize(placeable.width, placeable.height), room, layoutDirection))
+        }
+    }
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) =
+        maxOf(measurable.minIntrinsicWidth(height), width.roundToPx())
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) =
+        maxOf(measurable.maxIntrinsicWidth(height), width.roundToPx())
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) =
+        maxOf(measurable.minIntrinsicHeight(width), height.roundToPx())
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) =
+        maxOf(measurable.maxIntrinsicHeight(width), height.roundToPx())
+
+    private companion object {
+        /** The most Compose's constraints can say of one side beside another as long. */
+        const val LONGEST = 32_766
+    }
 }
 
 /** Greedy children of a Box stretch to fill it (no-ops when unbounded). */
@@ -4294,7 +4342,9 @@ private fun IsoVerticalScroll(n: UNode, m: Modifier, bw: Boolean) {
     }
     ReportScrollPhase(params?.str("phase") ?: "", state, state.interactionSource)
     ReportScrolledUnder(n, state, reversed = false)
-    CompositionLocalProvider(LocalScrollTargets provides targets, LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null, LocalInScroll provides true) {
+    CompositionLocalProvider(LocalScrollTargets provides targets, LocalSafeArea provides EdgeInsets(), LocalChrome provides EdgeInsets(), LocalEdgeScroll provides null, LocalInScroll provides true,
+        // (Wider than the scroll, it lies over both its edges alike.)
+        LocalOverflowAlignment provides Alignment.Center) {
         Column(
             m.onGloballyPositioned { viewport[0] = it }.onSizeChanged { viewportSize = it }
                 .verticalScroll(state, enabled = n.attrs.params.str("scrollDisabled") != "1")

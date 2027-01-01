@@ -882,9 +882,7 @@ own changes, and this page gathers them.
 - **What is wider than a vertical scroll view lies over both its edges alike,**
   as in SwiftUI, and what is higher than a horizontal one the same. It began at
   the leading edge (or the top). Give it a `.frame(maxWidth: .infinity)` of its
-  own, or scroll both ways, if all of it is to be seen. (On Android that is a
-  picture or text of its own size: a `.frame` there still shrinks to the
-  scroll view.)
+  own, or scroll both ways, if all of it is to be seen.
 - **`.clipShape(Circle())` cuts a circle in any frame,** the largest it holds, in
   the middle, as in SwiftUI. In a frame that isn't square it cut a capsule: use
   `Capsule()` for that. What lies in the circle keeps its own corners.
@@ -893,6 +891,14 @@ own changes, and this page gathers them.
   `Capsule()`) a tap in the corners the clip cuts was lost on the web and
   Android; it counts now, as in SwiftUI and as it did with the gesture after
   the clip.
+- **Frames that need more room than there is lie where SwiftUI has them,** on
+  the web and Android. A `.frame(width:height:)` keeps its size (Android's
+  shrank to the room), and a stack, a padding or a background round some is at
+  least as large as they are. What is too much goes over the edges of the first
+  frame of a size around it, as that frame is aligned: over the far edge for
+  `.leading`, over both alike for the usual `.center`. It was the far one
+  whatever the alignment. So a page with a row of frames a little too wide for
+  a phone moves out by half of that on each side, as it does on the iPhone.
 - **A view with an `.aspectRatio` no longer asks for the height that is left,**
   on the web and Android: its width decides it. And `.fixedSize()` no longer
   grows on its axis. A background behind one may be lower than it was.
