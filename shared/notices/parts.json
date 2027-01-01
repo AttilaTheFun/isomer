@@ -26,6 +26,21 @@
       ]
     },
     {
+      "name": "Lucide",
+      "version": "1.61.0",
+      "use": "the drawings of the symbols where there are no SF Symbols (tools/symbols)",
+      "platforms": [
+        "web",
+        "Android"
+      ],
+      "license": "ISC License; the icons from Feather MIT License",
+      "texts": [
+        {
+          "url": "https://raw.githubusercontent.com/lucide-icons/lucide/1.61.0/LICENSE"
+        }
+      ]
+    },
+    {
       "name": "Swift's runtime and libraries",
       "version": "6.4.2",
       "use": "the standard library, Concurrency, Regex, Observation, libdispatch and Foundation, and Isomer's own CoreGraphics and Foundation where they start from them",
