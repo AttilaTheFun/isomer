@@ -234,6 +234,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   rides its tree (`imageData`), which the browser and Apple's hosts take;
   Android's component host doesn't yet. Apple's hosts don't take
   "releaseImage" (a cache of 200 pictures there).
+- **Thumbnails on Windows and the web** (0.92): a picture made with
+  `CGImageSourceCreateThumbnailAtIndex` is decoded whole, at its first draw,
+  and drawn in the size asked for; one stored turned (EXIF) is squeezed into
+  the turned size on Windows. Linux and Android decode it at its size,
+  upright, on the thread that asks (`_ImageIOHost.decode`).
 - **ImageIO is not a strict subset yet** (it came before the rule): it
   declares `CGImage` (CoreGraphics' on Apple), CF typealiases of Swift
   types where Apple's are classes, and public underscored host hooks.
