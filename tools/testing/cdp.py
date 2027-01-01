@@ -11,9 +11,12 @@ aggressively — `rm -rf` it if you see a stale build; CDP_PROFILE names
 another (a run's own, which a page's stored state can't outlast).
 
 Usage:
-  cdp.py <url> <out.png> [wait=SECONDS] [until=JS] [click=X,Y ...] [drag=X1,Y1,X2,Y2] [wheel=X,Y,DY] [type=TEXT] [key=[Shift+]Enter] [eval=JS] [shot=PATH] [width=W] [height=H]
+  cdp.py <url> <out.png> [wait=SECONDS] [until=JS] [steady=SECONDS[:X,Y,W,H;…]] [click=X,Y ...] [drag=X1,Y1,X2,Y2] [wheel=X,Y,DY] [type=TEXT] [key=[Shift+]Enter] [eval=JS] [shot=PATH] [width=W] [height=H]
 Steps run in argv order; `wait` sleeps, `until` waits (at most 60 s) for a
 JS expression to be truthy (the page drawn: `until=window.__isoLastTree`),
+`steady` waits, at most SECONDS, until three screenshots in a row, half a
+second apart, are the same outside the given boxes (the boxes take Pillow),
+and prints "STEADY timed out" when they never were,
 `click` sends a real mouse
 press+release, `drag` presses, moves in steps, and releases, `wheel` scrolls
 by DY at (X,Y) — all trusted input events.
@@ -120,6 +123,20 @@ class WS:
                     str(a.get("value", a.get("description", "?")))[:200]
                     for a in msg["params"].get("args", []))
                 print(f"PAGE CONSOLE[{msg['params'].get('type')}]:", args[:500])
+
+
+def without(picture, boxes):
+    """A screenshot (base64) as what `steady` compares: what moves by itself,
+    in `boxes`, left out."""
+    if not boxes:
+        return picture
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(picture))) as image:
+        image = image.convert("RGB")
+    for x, y, width, height in boxes:
+        image.paste((0, 0, 0), (x, y, x + width, y + height))
+    return image.tobytes()
 
 
 def main():
@@ -258,6 +275,19 @@ def main():
                     time.sleep(0.25)
                 else:
                     print("UNTIL timed out:", expression)
+            elif s.startswith("steady="):
+                seconds, _, boxes = s.split("=", 1)[1].partition(":")
+                boxes = [tuple(int(v) for v in box.split(",")) for box in boxes.split(";") if box]
+                deadline, last, same = time.time() + float(seconds), None, 1
+                while same < 3:
+                    if time.time() > deadline:
+                        print(f"STEADY timed out: the page still moved after {seconds} s")
+                        break
+                    shot = without(ws.send("Page.captureScreenshot", {"format": "png"})["data"], boxes)
+                    same = same + 1 if shot == last else 1
+                    last = shot
+                    if same < 3:
+                        time.sleep(0.5)
             elif s.startswith("eval="):
                 result = ws.send("Runtime.evaluate",
                                  {"expression": s.split("=", 1)[1], "returnByValue": True})

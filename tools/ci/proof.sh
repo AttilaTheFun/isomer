@@ -27,7 +27,9 @@
 #       (GitHub's runner: `xcode-27` for the iPhone and the Mac, Ubuntu for
 #       the web; Nimbus' Android runner, or GitHub's Ubuntu, for Android)
 #       one platform's apps pictured on that machine (proof.py --here), into
-#       <review>
+#       <review>; --part 1/4 or 2-4/4 with ios: that share of its stories, for
+#       more than one simulator at once (bazel run //tools/proof/pictures joins
+#       them)
 #   --stage compare --parts <dir> --proof <dir>
 #       (CI's container) the stages' <review> folders, as subfolders of
 #       <parts>, written into the proof
@@ -65,7 +67,7 @@ PLATFORMS="${PROOF_PLATFORMS:-ios macos android web}"
 usage() {
     cat >&2 << 'EOF2'
 usage: tools/ci/proof.sh --stage build --platform <platform>[,<platform>…] --apps <dir> --review <dir> [--kind quick|full]
-       tools/ci/proof.sh --stage shoot --platform <platform> --apps <dir> --review <dir> [--kind quick|full]
+       tools/ci/proof.sh --stage shoot --platform <platform> --apps <dir> --review <dir> [--kind quick|full] [--part 1/4]
        tools/ci/proof.sh --stage compare --parts <dir> --proof <dir> [--kind quick|full]
 EOF2
     exit 2
@@ -77,6 +79,7 @@ apps=""
 review=""
 platform=""
 parts=""
+part=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --stage) stage="${2:?--stage takes build, shoot or compare}"; shift 2 ;;
@@ -85,6 +88,7 @@ while [ $# -gt 0 ]; do
         --apps) apps="${2:?--apps takes a folder}"; shift 2 ;;
         --review) review="${2:?--review takes a folder}"; shift 2 ;;
         --platform) platform="${2:?--platform takes a platform}"; shift 2 ;;
+        --part) part=(--part "${2:?--part takes 1/4 or 2-4/4}"); shift 2 ;;
         --parts) parts="${2:?--parts takes a folder}"; shift 2 ;;
         *) usage ;;
     esac
@@ -273,7 +277,7 @@ shoot() {
     [ "$platform" != android ] || from="$apps/hosted"
     echo "::group::$platform's apps, pictured here (tools/proof/proof.py --here)"
     background "$python" -u "$ROOT/tools/proof/proof.py" "$platform" --here --from "$from" \
-        --review "$review" --commit "$commit" ${quick[@]+"${quick[@]}"} ||
+        --review "$review" --commit "$commit" ${quick[@]+"${quick[@]}"} ${part[@]+"${part[@]}"} ||
         { echo "::error::$platform: a picture didn't come back"; exit 1; }
     echo "::endgroup::"
     phase "$platform pictured"
@@ -294,6 +298,9 @@ else
     echo "::group::The container's tools"
     root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
     packages=(git python3 python3-pil unzip)
+    # Not where they are already (CI's image): the release job's lanes build
+    # side by side, and a second apt-get would find the first one's lock.
+    { command -v git && command -v unzip && python3 -c 'import PIL'; } > /dev/null 2>&1 ||
     root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null ||
         { root_do apt-get update -qq > /dev/null &&
           root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${packages[@]}" > /dev/null; }
