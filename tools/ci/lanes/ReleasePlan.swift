@@ -165,13 +165,20 @@ public struct ReleasePlan: Sendable {
             macOS(1200, #"bash -c '. tools/ci/hosted_simulator.sh; hosted_sim_start "isomer-\#(phone)" true && hosted_sim_end'"#, phone: phone)
         }
         let phones = tests || proof
-        add(mac, Step("macOS started", lane: "The first iPhone", in: at("mac"), minutes: 20,
+        // What draws macOS's windows gives up by itself after 30 s without work, and a slow start takes longer (0: never).
+        // Its logs go with the tests' files.
+        add(mac, Step("macOS started", lane: "The first iPhone", in: at("mac"), minutes: 20, environment: ["MTLVK_IDLE_EXIT": "0"],
             """
-            # The log of what draws macOS's windows, with the tests' files: a boot that can't draw says so only there.
-            mkdir -p "\(linux)/.ci/platform-tests" && ln -sfn /tmp/macos-mtlvk.log "\(linux)/.ci/platform-tests/macos-mtlvk.log"
+            mkdir -p "\(linux)/.ci/platform-tests"
+            for log in macos-mtlvk.log iokitd.err; do ln -sfn "/tmp/$log" "\(linux)/.ci/platform-tests/$log"; done
             umask 022; juicebox-ci up
             """))
-        add(phones, Step("An iPhone started", lane: "The first iPhone", in: at("mac"), minutes: 25, booted(1)))
+        // A macOS that draws nothing says so there alone: every picture is black, and no test minds.
+        add(phones, Step("An iPhone started", lane: "The first iPhone", in: at("mac"), minutes: 25,
+            """
+            \(booted(1))
+            if grep -a "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU: nothing would be drawn"; exit 1; fi
+            """))
         add(tests, Step("The tests that drive the iPhone's app, and those hosted in it", lane: "The first iPhone",
             after: ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
             macOS(3400, #"HEADFUL_APPLE_PARTS="ios hosted" tools/ci/hosted_headful_test.sh apple "#
@@ -200,7 +207,13 @@ public struct ReleasePlan: Sendable {
 
         add(tests, Step("The tests that drive the Mac's app", lane: "The Mac's screen",
             after: calm + ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
-            macOS(3400, "HEADFUL_APPLE_PARTS=macos tools/ci/hosted_headful_test.sh apple "
+            // What keeps the processors busy meanwhile, for a tap that isn't answered in its minute.
+            """
+            (while :; do date -u; top -b -n 1 | head -n 20; sleep 15; done) > "\(linux)/.ci/platform-tests/busy.txt" 2>&1 &
+            trap 'kill %1 || true' EXIT
+
+            """
+            + macOS(3400, "HEADFUL_APPLE_PARTS=macos tools/ci/hosted_headful_test.sh apple "
                 + "\(one("apple", ".ci/platforms/headful/*storybook_ios*.ipa")) \(one("apple", ".ci/platforms/headful/*storybook_macos*.zip")) \(results)/headful-macos")))
         add(tests && !proof, Step("The Mac's test stories", lane: "The Mac's screen", in: at("mac"), minutes: 30,
             macOS(1600, "HOSTED_APPLE_PLATFORMS=macos tools/ci/hosted_apple_test.sh '' \(one("apple", ".ci/platforms/*storybook_macos*.zip")) \(results)/macos")))
