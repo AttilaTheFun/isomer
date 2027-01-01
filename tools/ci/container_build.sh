@@ -625,7 +625,7 @@ if has linux; then
     bazel build //isomer/tests/platforms:all
     results+=($?)
     run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test //isomer/tests/notices:linux_notices_test \
-        //isomer/tests/linux_main_queue:linux_main_queue_test //isomer/tests/linux_picture_memory:linux_picture_memory_test //isomer/tests/linux_thumbnails:linux_thumbnails_test
+        //isomer/tests/linux_main_queue:linux_main_queue_test //isomer/tests/linux_picture_memory:linux_picture_memory_test //isomer/tests/linux_thumbnails:linux_thumbnails_test //isomer/tests/linux_pictures_shown:linux_pictures_shown_test
     results+=($?)
     # The headless tests: the Storybook built for the headless host and
     # driven through its runtime (//isomer/headless in the examples), nothing
