@@ -735,11 +735,12 @@ struct SnapshotRunner {
         }
     }
 
-    /// A tap on what is no control stays with a cover, a popover and an
-    /// alert: only one beside a popover's or a dialog's panel closes it.
+    /// A tap on what is no control stays with a cover, a popover, a dialog
+    /// and an alert. One beside the panel closes a popover or a dialog;
+    /// an alert waits for a button, and has one of its own if given none.
     @MainActor
     static func checkPresentedTaps() {
-        enum Kind: CaseIterable { case cover, popover, alert }
+        enum Kind: CaseIterable { case cover, popover, dialog, alert, bare, item }
         for kind in Kind.allCases {
             let runtime = Runtime()
             Runtime.run(in: runtime) {
@@ -761,6 +762,14 @@ struct SnapshotRunner {
                                 VStack(spacing: 40) { Text("Label"); Button("Press") { presses += 1 } }
                             }
                         case .alert:
+                            Text("Sheet").alert("Label", isPresented: shown) { Button("Press") { presses += 1 } }
+                        case .bare:
+                            Text("Sheet").alert("Label", isPresented: shown) {}
+                        case .item:
+                            Text("Sheet").alert("Label", item: Binding(get: { showing ? 1 : nil }, set: { showing = $0 != nil })) { _ in
+                                Button("Press") { presses += 1 }
+                            }
+                        case .dialog:
                             Text("Sheet").confirmationDialog("Label", isPresented: shown, titleVisibility: .visible) {
                                 Button("Press") { presses += 1 }
                             }
@@ -777,17 +786,21 @@ struct SnapshotRunner {
                 func check(_ ok: Bool, _ what: String) {
                     if !ok { failures += 1; print("FAIL \(kind): \(what)") }
                 }
-                guard let label = frames["Label"], let press = frames["Press"] else { return check(false, "not shown") }
+                guard let label = frames["Label"], let press = frames[kind == .bare ? "OK" : "Press"] else { return check(false, "not shown") }
                 tap(label.midX, label.midY)
                 check(showing && base, "a tap on its text closed it")
                 tap(label.midX, (label.maxY + press.minY) / 2)
                 check(showing && base, "a tap between its text and its button closed it")
-                if kind != .alert {
+                if kind == .cover || kind == .popover {
                     tap(press.midX, press.midY)
                     check(presses == 1 && showing && base, "its button takes a tap")
                 }
                 tap(5, 5)
-                check(showing == (kind == .cover) && base, "a tap in the window's corner")
+                check(showing == (kind != .popover && kind != .dialog) && base, "a tap in the window's corner")
+                if showing && kind != .cover {
+                    tap(press.midX, press.midY)
+                    check(!showing && base && presses == (kind == .bare ? 0 : 1), "its button closes it")
+                }
             }
         }
     }
