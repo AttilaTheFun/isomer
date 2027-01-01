@@ -648,6 +648,9 @@ extension DatePicker: _PrimitiveView {
                     .frame(minHeight: 48)
                 }
             }
+            // No wider than days of 56 points, in the middle of a wider place.
+            .frame(maxWidth: 7 * 56)
+            .frame(maxWidth: .infinity)
             .padding(.leading, 8)
             .padding(.bottom, both ? 25 : 11), ctx: &sub)]
             node.expandsWidth = true

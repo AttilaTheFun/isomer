@@ -295,12 +295,8 @@ package struct MonthCalendar: View {
             .accessibilityHidden(true)
             let weeks = (month.firstWeekday + month.length + 6) / 7
             ForEach(0..<weeks, id: \.self) { week in
-                // As tall as a day is wide on a phone.
-                if Runtime.shared.compactWidth {
-                    days(of: month, in: week).aspectRatio(7, contentMode: .fit)
-                } else {
-                    days(of: month, in: week).frame(height: 45)
-                }
+                // As tall as a day is wide.
+                days(of: month, in: week).aspectRatio(7, contentMode: .fit)
             }
         }
     }
