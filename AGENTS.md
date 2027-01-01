@@ -400,10 +400,11 @@ and the screenshot proof run by hand, ahead of a release. build.yml has two jobs
 in one container that has everything it needs, and neither leases a machine
 (the owner, 2026-12-30; its header says more):
 - `pr`, on every pull request, the required check: every platform's targets
-  built (Apple's and Windows' on Linux), the tests that need no screen, and the Android
+  built (Apple's and Windows' on Linux), the tests that need no screen, the
+  Storybooks with Bazel 8.5.0, and the Android
   Storybook on apksim, its pictures compared with the base commit's;
 - `release`, by hand: `run: verify` (every build and every test, the Mac's
-  and the iPhone's in juicebox, and the Storybooks with Bazel 8.5.0; on
+  and the iPhone's in juicebox; on
   main it fills the cache the other runs read), `run: proof` (the screenshot proof alone),
   `run: prerelease` (the builds and a draft marked pre-release),
   `run: release` (verify, the proof, then the signed builds and the draft
@@ -413,6 +414,18 @@ in one container that has everything it needs, and neither leases a machine
   deploys its site to GitHub Pages, compares every file there with the
   release's (tools/ci/published_site_check.swift) and does nothing else
   (`run: pages`, by hand).
+
+The release job's builds, tests and pictures run side by side in lanes
+(tools/ci/lanes, whose ReleasePlan.swift is the list of them: what each
+step runs, in which checkout, and what it waits for). Every Bazel has a
+checkout of its own beside the job's, so none waits for another; the
+iPhone's pictures are shared between two simulators and joined again
+(tools/proof/pictures, which refuses a missing or doubled story and a
+picture with nothing drawn). The first failure ends the other lanes. The
+run's summary has every step's time, and its `lanes` artifact every step's
+whole log. A new step goes into the plan, not the workflow, unless it needs
+a secret: no lane sees one. `bazel run //tools/ci/lanes -- release --tests
+--proof --logs /tmp/lanes --temporary /tmp --dry-run` prints the steps.
 
 The site needs no look by hand: `//isomer/tests/site` (in the examples) opens
 every page of the archive a release carries in headless Chrome, in a wide

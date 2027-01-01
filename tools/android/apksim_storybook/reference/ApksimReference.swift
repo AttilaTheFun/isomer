@@ -16,16 +16,20 @@
 //
 // It reads GitHub's own variables, BASE (the commit compared with), CACHE_HIT
 // and GH_TOKEN (for gh). It writes a pull request's own list of changes to
-// $RUNNER_TEMP/expected-changes.txt, empty when it has none, and four
+// $RUNNER_TEMP/expected-changes.txt, empty when it has none, and five
 // outputs: folder (the pictures), marker (what their commit.txt says), kept
-// (whether they are there already) and tree (this checkout's, for the
-// pictures the pull request keeps).
+// (whether they are there already), tree (this checkout's, for the
+// pictures the pull request keeps) and bazel8 (for a release: whether it has to
+// build the Storybooks with the oldest Bazel isomer supports, as no pull
+// request's run is known to have passed them for this very tree).
 
 import Foundation
 import StorybookPictures
 
 let listPath = "tools/android/apksim_storybook/expected-changes.txt"
 let storybookPath = "examples/isomer/storybook"
+/// The `pr` job's step (.github/workflows/build.yml).
+let bazel8Step = "The Storybooks with Bazel 8.5.0"
 
 /// A program's output, as it is; its errors go where this one's do.
 func output(_ arguments: [String], into file: FileHandle? = nil) throws -> Data {
@@ -90,6 +94,11 @@ func resolve() throws {
     }
 
     let tree = try commit(base + "^{tree}")
+    let repository = "repos/" + (try variable("GITHUB_REPOSITORY")) + "/"
+    guard let id = Int(try variable("GITHUB_REPOSITORY_ID")) else { throw Refusal("GITHUB_REPOSITORY_ID is no number") }
+    let gitHub = GitHub(id: id) { try output(["gh", "api", repository + $0]) }
+    // Not known, for whatever reason: built again.
+    let isBazel8Passed = (try? gitHub.passed(step: bazel8Step, tree: tree, mergedAs: base)) ?? false
     // The commit's own, from the cache or made by the next step.
     var folder = checkout.root + "/.ci/apksim-main", marker = base, isKept = true
     if environment["CACHE_HIT"] == "true" {
@@ -97,9 +106,6 @@ func resolve() throws {
         try require(saved == base, "wrong main commit")
         print("main's pictures of \(base)")
     } else {
-        let repository = "repos/" + (try variable("GITHUB_REPOSITORY")) + "/"
-        guard let id = Int(try variable("GITHUB_REPOSITORY_ID")) else { throw Refusal("GITHUB_REPOSITORY_ID is no number") }
-        let gitHub = GitHub(id: id) { try output(["gh", "api", repository + $0]) }
         if let artifact = try gitHub.pictures(of: tree, mergedAs: base) {
             try require((1...largestArchive).contains(artifact.size_in_bytes), "bad artifact size")
             let kept = temporary.appendingPathComponent("apksim-reference-\(UUID().uuidString)")
@@ -128,7 +134,7 @@ func resolve() throws {
 
     let outputs = try FileHandle(forWritingTo: URL(fileURLWithPath: try variable("GITHUB_OUTPUT")))
     try outputs.seekToEnd()
-    try outputs.write(contentsOf: Data("folder=\(folder)\nmarker=\(marker)\nkept=\(isKept)\ntree=\(commit(head + "^{tree}"))\n".utf8))
+    try outputs.write(contentsOf: Data("folder=\(folder)\nmarker=\(marker)\nkept=\(isKept)\ntree=\(commit(head + "^{tree}"))\nbazel8=\(!isBazel8Passed)\n".utf8))
     try outputs.close()
 }
 

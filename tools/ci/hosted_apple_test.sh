@@ -15,18 +15,26 @@
 #                           halves run here (the other's file may be "").
 #                           Both: the Mac's stories beside the iPhone's, once
 #                           the simulator answers launches
+#   HOSTED_APPLE_APPS       the iPhone's: storybook, webview or both (the
+#                           default). webview alone: a proof of the same
+#                           Storybook pictures its stories, these among them
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 absolute() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"; }
 platforms=" ${HOSTED_APPLE_PLATFORMS:-ios macos} "
 has() { [[ $platforms == *" $1 "* ]]; }
+phone_apps=" ${HOSTED_APPLE_APPS:-storybook,webview} "
+phone_apps="${phone_apps//,/ }"
 ipa="" macos_zip=""
 has ios && ipa="$(absolute "${1:?usage: hosted_apple_test.sh <.ipa> <.zip> <out>}")"
 has macos && macos_zip="$(absolute "${2:?<.zip>}")"
 mkdir -p "${3:?<out>}"
 out="$(cd "$3" && pwd)"
 webview_ipa=""
-[ -z "${4:-}" ] || webview_ipa="$(absolute "$4")"
+[[ $phone_apps != *" webview "* ]] || [ -z "${4:-}" ] || webview_ipa="$(absolute "$4")"
+if has ios && [[ $phone_apps != *" storybook "* ]] && [ -z "$webview_ipa" ]; then
+    echo "hosted_apple_test: no web-view app, and the Storybook's stories weren't asked for" >&2; exit 2
+fi
 stories=($(sed -n 's/^ *"\([a-z]*\.[a-z]*\)",$/\1/p' "$ROOT/examples/isomer/tests/platforms/stories.bzl"))
 [ ${#stories[@]} -gt 0 ] || { echo "hosted_apple_test: no stories" >&2; exit 1; }
 BUNDLE=com.LoganShire.Storybook
@@ -134,7 +142,11 @@ if has ios; then
             esac
         done
     }
-    ios_stories ios "$BUNDLE" 0
+    phone_count=0
+    if [[ $phone_apps == *" storybook "* ]]; then
+        ios_stories ios "$BUNDLE" 0
+        phone_count=${#stories[@]}
+    fi
     # The web-view app (examples/isomer/apple/webview_ios_application, docs/modes.md),
     # when given: the Storybook as wasm in a web view out of sight, drawn by the
     # tree renderer over the session; each story opened as the Storybook's are,
@@ -225,7 +237,7 @@ EOF
     done
 fi
 count=${webview_count:-0}
-has ios && count=$((count + ${#stories[@]}))
+has ios && count=$((count + phone_count))
 has macos && count=$((count + ${#stories[@]}))
 echo "hosted_apple_test: $count pictures, $failures failed"
 [ $failures -eq 0 ]

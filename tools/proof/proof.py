@@ -17,7 +17,7 @@ on the web, OpenGL on Linux, DirectX on Windows).
   tools/proof/proof.py [ios] [macos] [android] [web] [linux] [windows] --review <dir>
       [--commit <sha>] [--version 0.38.N] [--stories text.styles,controls.picker]
       [--quick [--base origin/main]] [--held windows=<file>] [--android-abi x86_64]
-      [--build-to <dir> | --from <dir> [--here]]
+      [--build-to <dir> | --from <dir> [--here]] [--part 1/4]
 
 CI's proof builds in its Linux container and pictures on GitHub's own
 machines (tools/ci/proof.sh): --build-to keeps each platform's apps in
@@ -65,7 +65,7 @@ VMs; the web in this Mac's headless Chrome), released however the run
 ends. Stamp the build's version first, as CI does
 (examples/tools/stamp_storybook.py), and check the files out after.
 """
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
+import argparse, concurrent.futures, json, os, queue, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
 
 ISOMER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(ISOMER, "examples")
@@ -485,9 +485,27 @@ def masked(cell, out, picture):
         mask(os.path.join(out, picture), regions)
 
 
+class Part:
+    """--part: a share of the iPhone's stories, `1/4` or `2-4/4` (the quarters
+    two to four), for several simulators at once: every story is in exactly
+    one of the shares, the opening screen in the first. tools/proof/pictures
+    joins them again, and refuses a missing picture or a doubled one."""
+
+    def __init__(self, text, story_list):
+        match = re.fullmatch(r"(\d+)(?:-(\d+))?/(\d+)", text)
+        first, last, of = (int(match[1]), int(match[2] or match[1]), int(match[3])) if match else (0, 0, 0)
+        if not 1 <= first <= last <= of:
+            raise SystemExit(f"proof: --part takes 1/4 or 2-4/4, not {text}")
+        self.opening = first == 1
+        self.stories = [story for index, story in enumerate(story_list) if first <= index % of + 1 <= last]
+        # Every picture of a cell, in its order (ios()).
+        self.expected = ["stories.png"] + [f"{story}.png" for story, _ in story_list] + \
+            [f"{story}.dark.png" for story, _ in story_list if story in DARK_STORIES]
+
+
 class Review:
-    def __init__(self, folder, commit, version, quick=False):
-        self.folder, self.commit, self.version, self.quick = folder, commit, version, quick
+    def __init__(self, folder, commit, version, quick=False, part=None):
+        self.folder, self.commit, self.version, self.quick, self.part = folder, commit, version, quick, part
 
     def manifest(self, name, app, device, orientation, items):
         """A cell's manifest. A quick run's names no release and says so:
@@ -498,6 +516,8 @@ class Review:
                     "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "items": items}
         if self.quick:
             manifest["scope"] = "quick"
+        if self.part:
+            manifest["expected"] = self.part.expected
         return manifest
 
     def logs(self, name, within=None):
@@ -541,21 +561,26 @@ class Review:
         log(f"{name}: {len(items)} screens" + (f", MISSING {missing}" if missing else ""))
 
 
-def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook"):
+def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook", opening=True, at_once=1):
     """The Storybook's opening screen and every story's page into `out`:
     in place through `switcher` where the platform has one, a launch each
-    otherwise (and for a story that didn't open in place)."""
-    shots = [("Stories", "stories.png")]
+    otherwise (and for a story that didn't open in place), `at_once` of them
+    side by side (a launcher that can). Without `opening`, its screen isn't
+    one of them (--part): the app is still launched to it."""
+    shots = [("Stories", "stories.png")] if opening else []
+    first = os.path.join(out if opening else tempfile.mkdtemp(prefix="proof-opening-"), "stories.png")
     try:
         if switcher:
-            switcher.start(os.path.join(out, "stories.png"))
-        else:
-            launcher(app, {}, waits["open"], os.path.join(out, "stories.png"))
+            switcher.start(first)
+        elif opening:
+            launcher(app, {}, waits["open"], first)
     except Exception as error:
         log(f"{app} stories: {error}")
         if switcher and switcher.logs:
             switcher.logs.keep("stories", "no picture")
-    for story, title in story_list:
+
+    def shot(chosen):
+        story, title = chosen
         capture = os.path.join(out, f"{story}.png")
         afresh = False
         try:
@@ -580,11 +605,12 @@ def storybook_shots(out, story_list, launcher, waits, switcher, app="storybook")
             log(f"{app} {story}: {error}")
         if switcher and switcher.logs and (afresh or not os.path.exists(capture)):
             switcher.logs.keep(story, "launched afresh" if os.path.exists(capture) else "no picture")
-        shots.append((title, f"{story}.png"))
-    return shots
+        return title, f"{story}.png"
+    with concurrent.futures.ThreadPoolExecutor(1 if switcher else at_once, thread_name_prefix=threading.current_thread().name) as pool:
+        return shots + list(pool.map(shot, story_list))
 
 
-def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None, more=None):
+def shoot_apps(review, platform, device, orientation, launcher, story_list, waits, switcher=None, more=None, at_once=1):
     """The Storybook on one platform. `launcher(app, environment, wait, path)`
     launches the app afresh with `environment`, waits, and shoots `path`.
     `waits`: seconds after a launch: open (the app's opening screen),
@@ -592,7 +618,8 @@ def shoot_apps(review, platform, device, orientation, launcher, story_list, wait
     `more(out)`: pictures taken after them."""
     if "storybook" in CHOSEN:
         out = review.dir(f"{platform}-storybook")
-        shots = storybook_shots(out, story_list, launcher, waits, switcher)
+        shots = storybook_shots(out, story_list, launcher, waits, switcher, at_once=at_once,
+                                opening=not review.part or review.part.opening)
         if more:
             shots += more(out)
         review.cell(f"{platform}-storybook", "storybook", device, orientation, shots)
@@ -900,7 +927,8 @@ def ios(review, story_list, builds):
             out = review.dir("ios-storybook-isomer")
             shots = []
             in_isomers = switcher("storybook-isomer")
-            taken = storybook_shots(out, story_list, launcher, waits, in_isomers, app="storybook-isomer")
+            taken = storybook_shots(out, story_list, launcher, waits, in_isomers, app="storybook-isomer",
+                                    opening=not review.part or review.part.opening)
             taken += dark_shots(out, story_list, in_isomers, launcher, simulator, "storybook-isomer")
             for title, capture in taken:
                 reference = capture.replace(".png", ".reference.png")
@@ -1394,11 +1422,18 @@ def web(review, story_list, builds):
         for offset, app in enumerate(["storybook"]) if app in builds
     }
     cdp = os.path.join(ISOMER, "tools", "testing", "cdp.py")
-    # Chrome's profile is the run's own: a page's stored state outlasted the
-    # run that made it in the shared one.
-    profile = tempfile.mkdtemp(prefix="proof-chrome-")
-    # Light, whatever this Mac's appearance is (Chrome follows it).
-    chrome_env = dict(os.environ, CDP_PROFILE=profile, CDP_COLOR_SCHEME="light", **HELD_ENVIRONMENT)
+    # Chrome's profiles are the run's own: a page's stored state outlasted the
+    # run that made it in the shared one. One each for the Chromes that run
+    # side by side (PROOF_WEB_AT_ONCE).
+    at_once = int(os.environ.get("PROOF_WEB_AT_ONCE", "4"))
+    folder = tempfile.mkdtemp(prefix="proof-chrome-")
+    profiles = queue.Queue()
+    for index in range(at_once):
+        profiles.put(os.path.join(folder, str(index)))
+    # The page is drawn (the renderer's first tree committed), with its fonts
+    # and pictures.
+    drawn = ("window.__isoLastTree && document.readyState == 'complete' && document.fonts.status == 'loaded'"
+             " && [...document.images].every(image => image.complete)")
     try:
         time.sleep(1)
 
@@ -1407,27 +1442,38 @@ def web(review, story_list, builds):
             page = ""
             query = "&".join(["renderer=dom"] + [f"{k}={urllib.parse.quote(v)}" for k, v in {**APP_ENVIRONMENT, **environment}.items()])
             url = f"http://127.0.0.1:{app_port}/{page}?{query}"
-            # The page drawn (the renderer's first tree committed) before the
-            # wait, which is then the settling: a fixed wait alone shot a blank
-            # page when a load ran slow (0.39.1's web Storybook, three stories).
-            # A page that never drew in a minute is loaded again.
-            for attempt in range(3):
-                shot = sh([sys.executable, cdp, url, path, "until=window.__isoLastTree", f"wait={wait}",
-                           "width=1280", "height=800"], env=chrome_env)
-                if "UNTIL timed out" not in shot.stdout:
-                    break
-                log(f"web {os.path.basename(path)}: the page never drew (try {attempt + 1} of 3)")
+            story = os.path.splitext(os.path.basename(path))[0]
+            boxes = ";".join(",".join(str(v) for v in box) for box in MASKS.get(f"web-storybook-{story}", []))
+            profile = profiles.get()
+            try:
+                # Light, whatever this Mac's appearance is (Chrome follows it).
+                env = dict(os.environ, CDP_PROFILE=profile, CDP_COLOR_SCHEME="light", **HELD_ENVIRONMENT)
+                # Then until the page holds still, which a fixed wait only
+                # hoped for. A page that never drew in a minute is loaded
+                # again; one that never draws, or still moves after 40 s, has
+                # no picture, and fails by its story's name.
+                for attempt in range(3):
+                    shot = sh([sys.executable, cdp, url, path, f"until={drawn}", f"wait={wait}", f"steady=40:{boxes}",
+                               "width=1280", "height=800"], env=env).stdout
+                    if "UNTIL timed out" not in shot:
+                        break
+                    log(f"web {story}: the page never drew (try {attempt + 1} of 3)")
+            finally:
+                profiles.put(profile)
+            for why in ("UNTIL timed out", "STEADY timed out"):
+                if why in shot:
+                    os.remove(path)
+                    raise RuntimeError(next(line for line in shot.splitlines() if why in line))
 
-        # A fresh Chrome profile's first load compiles the reactor: warm the
-        # site up before the shots.
-        for app in builds:
-            launcher(app, {}, 15, os.path.join(tempfile.mkdtemp(), "warm.png"))
-        shoot_apps(review, "web", "Chrome (desktop width)", "landscape", launcher, story_list,
-                   {"open": 8, "story": 6})
+        # A fresh Chrome profile's first load compiles the reactor: each
+        # warmed up before the shots.
+        with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
+            list(pool.map(lambda index: launcher("storybook", {}, 5, os.path.join(folder, f"warm{index}.png")), range(at_once)))
+        shoot_apps(review, "web", "Chrome (desktop width)", "landscape", launcher, story_list, {"open": 1, "story": 1}, at_once=at_once)
     finally:
         for _, server in servers.values():
             server.terminate()
-        shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # --- Linux (built in a Linux container here, run on a leased VM)
@@ -1710,7 +1756,11 @@ def main():
                         help="build the platforms' apps into DIR/<platform>/ and stop, for --from elsewhere")
     parser.add_argument("--from", dest="built", default=None, metavar="DIR",
                         help="picture the apps --build-to kept in DIR/<platform>/ rather than building them")
+    parser.add_argument("--part", default=None, metavar="1/4",
+                        help="of the iPhone's stories, a share: 1/4, or 2-4/4 (tools/proof/pictures joins them)")
     args = parser.parse_args()
+    if args.part and args.platforms != ["ios"]:
+        parser.error("--part is the iPhone's alone")
     HERE = args.here
     held.update(item.split("=", 1) for item in args.held)
     version = args.version or re.search(r'version_name = "([^"]+)"', open(os.path.join(
@@ -1719,7 +1769,10 @@ def main():
     if args.quick:
         chosen = (chosen or set()) | set(QUICK_STORIES) | changed_stories(args.base)
     story_list = stories(chosen)
-    review = Review(args.review, args.commit, version, quick=args.quick)
+    part = Part(args.part, story_list) if args.part else None
+    if part:
+        story_list = part.stories
+    review = Review(args.review, args.commit, version, quick=args.quick, part=part)
     log(f"{version} at {args.commit[:10]}: {len(story_list)} stories, platforms {', '.join(args.platforms)}")
 
     # This Mac's builds first (Bazel runs one command a workspace at a time);
