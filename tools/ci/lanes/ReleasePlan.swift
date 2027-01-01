@@ -74,6 +74,9 @@ public struct ReleasePlan: Sendable {
         let shoot = "tools/ci/proof.sh --stage shoot --kind \(kind)", make = "nice -n 10 tools/ci/proof.sh --stage build --kind \(kind)"
         let parts = ".ci/proof-parts", apps = ".ci/proof-apps"
         let mac = tests || proof || apple || simulator
+        // An iPhone's first start is the slowest thing here while several builds begin beside it, and the Mac's app
+        // answers late beside it: both wait for that, as the builds no other lane waits for do.
+        let calm = tests || proof ? ["An iPhone started"] : []
 
         // --- Linux: the web, Linux and Android, in the job's own checkout. First what the other lanes wait for.
         let linux = at("linux")
@@ -122,11 +125,11 @@ public struct ReleasePlan: Sendable {
             environment: onLinux, "\(build) tests"))
 
         // --- Windows, under Wine.
-        add(tests, Step("The Windows targets built on Linux, and run under Wine", lane: "Windows", in: at("windows"), minutes: 60,
-            environment: ["ISOMER_PLATFORMS": "windows"], "tools/ci/container_build.sh"))
+        add(tests, Step("The Windows targets built on Linux, and run under Wine", lane: "Windows", after: calm, in: at("windows"), minutes: 60,
+            environment: ["ISOMER_PLATFORMS": "windows"], build))
 
         // --- The oldest Bazel isomer supports.
-        add(bazel8, Step("The Storybooks with Bazel 8.5.0", lane: "Bazel 8.5.0", in: at("bazel8"), minutes: 60,
+        add(bazel8, Step("The Storybooks with Bazel 8.5.0", lane: "Bazel 8.5.0", after: calm, in: at("bazel8"), minutes: 60,
             environment: ["USE_BAZEL_VERSION": "8.5.0"],
             """
             ISOMER_PLATFORMS="web linux android" \(build) \
@@ -155,13 +158,19 @@ public struct ReleasePlan: Sendable {
             "\(shoot) --platform android --apps \(apps) --review \(parts)/proof-part-android"))
 
         // --- macOS (juicebox): one boot, an iPhone each for two lanes, the Mac's screen, Bazel.
-        // The second iPhone boots once the first is up: a new one's first minutes are its slowest.
+        // The second iPhone boots once the first is up, and the tests that drive the Mac's app are through: their taps have
+        // a minute to be answered in.
         let results = seen("linux", ".ci/platform-tests/apple"), pictures = seen("linux", parts), proofApps = seen("apple", apps)
         func booted(_ phone: Int) -> String {
             macOS(1200, #"bash -c '. tools/ci/hosted_simulator.sh; hosted_sim_start "isomer-\#(phone)" true && hosted_sim_end'"#, phone: phone)
         }
         let phones = tests || proof
-        add(mac, Step("macOS started", lane: "The first iPhone", in: at("mac"), minutes: 20, "umask 022; juicebox-ci up"))
+        add(mac, Step("macOS started", lane: "The first iPhone", in: at("mac"), minutes: 20,
+            """
+            # The log of what draws macOS's windows, with the tests' files: a boot that can't draw says so only there.
+            mkdir -p "\(linux)/.ci/platform-tests" && ln -sfn /tmp/macos-mtlvk.log "\(linux)/.ci/platform-tests/macos-mtlvk.log"
+            umask 022; juicebox-ci up
+            """))
         add(phones, Step("An iPhone started", lane: "The first iPhone", in: at("mac"), minutes: 25, booted(1)))
         add(tests, Step("The tests that drive the iPhone's app, and those hosted in it", lane: "The first iPhone",
             after: ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
@@ -177,7 +186,8 @@ public struct ReleasePlan: Sendable {
         let first = tests ? "1/4" : "1/2", second = tests ? "2-4/4" : "2/2"
         add(proof, Step("The iPhone's pictures, \(first)", lane: "The first iPhone", after: ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(first, as: "first", phone: 1)))
-        add(proof, Step("A second iPhone started", lane: "The second iPhone", after: ["An iPhone started"], in: at("mac"), minutes: 25, booted(2)))
+        add(proof, Step("A second iPhone started", lane: "The second iPhone",
+            after: [tests ? "The tests that drive the Mac's app" : "An iPhone started"], in: at("mac"), minutes: 25, booted(2)))
         add(proof, Step("The iPhone's pictures, \(second)", lane: "The second iPhone", after: ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55, share(second, as: "second", phone: 2)))
         add(proof, Step("The iPhone's pictures together, and against SwiftUI's", lane: "Apple, on Linux",
@@ -189,12 +199,12 @@ public struct ReleasePlan: Sendable {
             """))
 
         add(tests, Step("The tests that drive the Mac's app", lane: "The Mac's screen",
-            after: ["macOS started", "The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
+            after: calm + ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
             macOS(3400, "HEADFUL_APPLE_PARTS=macos tools/ci/hosted_headful_test.sh apple "
                 + "\(one("apple", ".ci/platforms/headful/*storybook_ios*.ipa")) \(one("apple", ".ci/platforms/headful/*storybook_macos*.zip")) \(results)/headful-macos")))
         add(tests && !proof, Step("The Mac's test stories", lane: "The Mac's screen", in: at("mac"), minutes: 30,
             macOS(1600, "HOSTED_APPLE_PLATFORMS=macos tools/ci/hosted_apple_test.sh '' \(one("apple", ".ci/platforms/*storybook_macos*.zip")) \(results)/macos")))
-        add(proof, Step("The Mac's pictures", lane: "The Mac's screen", after: ["macOS started", "The proof's iPhone and Mac apps"],
+        add(proof, Step("The Mac's pictures", lane: "The Mac's screen", after: calm + ["The proof's iPhone and Mac apps"],
             in: at("mac"), minutes: 55,
             macOS(3000, "\(shoot) --platform macos --apps \(proofApps) --review \(pictures)/proof-part-macos")))
 

@@ -139,9 +139,24 @@ package final class Control {
             }
             var chunk = [UInt8](repeating: 0, count: 4096)
             let count = chunk.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { throw Failure("\(command): no answer (the app ended?)") }
+            guard count > 0 else {
+                let slow = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
+                throw Failure("\(command): \(slow ? "no answer in 120 s" : "no answer, apksim closed the channel")")
+            }
             buffer += chunk[..<count]
         }
+    }
+}
+
+/// What `work` gives, or its failure with how apksim stands and the end of
+/// its log: that is where an app that ended says why.
+package func explained<T>(_ process: Process, log: String, _ work: () throws -> T) throws -> T {
+    do {
+        return try work()
+    } catch {
+        // One that is ending writes its last lines.
+        for _ in 0..<40 where process.isRunning { usleep(50_000) }
+        throw Failure("\(error); \(status(of: process)). \(log) ends:\n\(logTail(log, 60))")
     }
 }
 

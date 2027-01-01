@@ -568,11 +568,11 @@ if has android; then
     # go (tools/android/apksim_insets), where the image has apksim: the
     # project CI does, a fork running on a runner of GitHub does not.
     if [ -x /opt/apksim/apksim ]; then
-        bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/apksim-insets" \
+        bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/platform-tests/apksim-insets" \
             --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
         ran $?
         # A drag lasts until its finger lifts, whatever the app moves under it.
-        bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/apksim-gestures" \
+        bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/platform-tests/apksim-gestures" \
             --apk-target //isomer/tests/android_gestures:gestures_apk
         ran $?
     else
