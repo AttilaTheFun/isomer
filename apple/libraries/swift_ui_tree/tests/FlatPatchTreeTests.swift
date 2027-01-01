@@ -55,6 +55,59 @@ final class FlatPatchTreeTests: XCTestCase {
         }
     }
 
+    /// NativeGroupBox supplies its own fill. The guest keeps a rounded
+    /// background on that node for drawing hosts. Painting it again on
+    /// Apple changes even the antialiased pixels of the system's corners.
+    @MainActor
+    func testGroupBoxUsesOnlyTheSystemBackground() throws {
+        // A transparent child exposes the second fill independently of
+        // the GroupBox style or corner radius on the test machine.
+        func image(_ value: PatchedNode?) throws -> Data {
+            let tile = SwiftUI.Color.clear.frame(width: 48, height: 36)
+            let view = SwiftUI.ZStack {
+                SwiftUI.Color.white
+                if let value {
+                    tile.modifier(OwnDecorations(node: value.flat, send: { _, _ in }))
+                } else {
+                    tile
+                }
+            }.frame(width: 48, height: 36)
+            let renderer = SwiftUI.ImageRenderer(content: view)
+            renderer.scale = 2
+            let cg = try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(cg.width, 96)
+            XCTAssertEqual(cg.height, 72)
+            return try XCTUnwrap(cg.dataProvider?.data) as Data
+        }
+
+        func surface(_ name: String, system: Bool) -> Wire_Node {
+            node("card") {
+                $0.bg.r = 1
+                $0.bg.a = 1
+                $0.radius = 8
+                $0.params = [kv("radiusOf", "bg"), kv("bgName", name)]
+                if system { $0.params.append(kv("native", "groupbox")) }
+            }
+        }
+
+        let blank = try image(nil)
+        let root = try XCTUnwrap(FlatPatchTree.apply(
+            patch: patch([op("n", surface("groupBoxBackground", system: true))]), to: nil))
+        XCTAssertTrue(try image(root) == blank)
+        for name in ["groupBoxInner", "groupBoxInnermost"] {
+            let next = surface(name, system: true)
+            let kept = FlatPatchTree.apply(patch: try patch([op("n", next, attrsOnly: true)]), to: root)
+            XCTAssertTrue(kept === root)
+            XCTAssertTrue(try image(root) == blank, name)
+        }
+        // An app's outer background lives on a separate ordinary box.
+        // Even the same paint must remain visible on that box.
+        let outer = surface("groupBoxBackground", system: false)
+        let kept = FlatPatchTree.apply(patch: try patch([op("n", outer, attrsOnly: true)]), to: root)
+        XCTAssertTrue(kept === root)
+        XCTAssertTrue(try image(root) != blank)
+    }
+
     @MainActor
     func testGuestDragSpace() {
         let gesture = OuterDecorations.guestDrag(space: "global")

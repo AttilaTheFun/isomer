@@ -3432,7 +3432,9 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
                 view = AnyView(view.background(
                     RoundedRectangle(cornerRadius: fillRadius).fill(paint)
                         .ignoresSafeArea(edges: node.backgroundEdges)))
-            } else if let bg = node.bg {
+            } else if let bg = node.bg, paramValue("native") != "groupbox" {
+                // NativeGroupBox supplies its own background. The one on
+                // its node belongs to the fallback for drawing hosts.
                 view = AnyView(view.background(
                     RoundedRectangle(cornerRadius: fillRadius)
                         .fill(paramValue("bgName").flatMap(hostSystemColor) ?? swiftColor(bg))
