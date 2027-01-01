@@ -895,7 +895,7 @@ private func placeStack(_ node: RenderNode, axis: StackAxis, in frame: CGRect, c
             let y: CGFloat
             switch node.stackAlignment.vertical.kind {
             case .top: y = frame.minY
-            case .center: y = frame.minY + (frame.height - size.height) / 2
+            case .center, .firstTextBaseline, .lastTextBaseline: y = frame.minY + (frame.height - size.height) / 2
             case .bottom: y = frame.maxY - size.height
             }
             rect = CGRect(x: cursor, y: y, width: size.width, height: size.height)
@@ -924,7 +924,7 @@ func alignedRect(size: CGSize, container: CGRect, alignment: Alignment) -> CGRec
     let y: CGFloat
     switch alignment.vertical.kind {
     case .top: y = container.minY
-    case .center: y = container.minY + (container.height - size.height) / 2
+    case .center, .firstTextBaseline, .lastTextBaseline: y = container.minY + (container.height - size.height) / 2
     case .bottom: y = container.maxY - size.height
     }
     return CGRect(x: x, y: y, width: size.width, height: size.height)
