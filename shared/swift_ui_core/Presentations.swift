@@ -91,13 +91,11 @@ extension _PresentationModifier: _InternalPrimitiveView {
                 // Alert actions sit side by side (a bare tuple would stack in depth).
                 let actions = makeContent()
                 contentNode = buildNode(view: HStack(spacing: 24) { actions }, ctx: &contentCtx)
-                if waits {
-                    contentNode.presentationDismissDisabled = true
-                    // With no button of its own it has SwiftUI's.
-                    if tapTargets(contentNode).isEmpty {
-                        var ok = contentCtx.descend("ok")
-                        contentNode.children.append(buildNode(view: Button("OK") {}, ctx: &ok))
-                    }
+                if waits { contentNode.presentationDismissDisabled = true }
+                // With no button of its own it has SwiftUI's, as a dialog has.
+                if tapTargets(contentNode).isEmpty {
+                    var ok = contentCtx.descend("ok")
+                    contentNode.children.append(buildNode(view: Button("OK") {}, ctx: &ok))
                 }
                 // SwiftUI dismisses an alert when any of its actions runs.
                 for (button, _) in tapTargets(contentNode) {
