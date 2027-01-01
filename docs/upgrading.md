@@ -876,3 +876,8 @@ own changes, and this page gathers them.
   grows on its axis. A background behind one may be lower than it was.
 - **`.fixedSize()` counts on Linux and Windows,** where it was ignored in an
   app drawn by its host: text that was wrapped there can be one line.
+- **`HStack(alignment: .firstTextBaseline)` puts its views' first lines of
+  text on one line**, as in SwiftUI, and `.lastTextBaseline`, which is new,
+  their last; the first was the middle. A view without text stands on the line,
+  and a symbol as a capital of its size does. On Linux, on Windows and with
+  the GPU renderers both are still the middle.

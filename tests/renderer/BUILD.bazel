@@ -10,6 +10,7 @@ swift_binary(
     srcs = [
         "APITests.swift",
         "AroundViewsTests.swift",
+        "BaselineTests.swift",
         "ControlGroupTests.swift",
         "DragBench.swift",
         "FieldEditorTests.swift",
@@ -59,6 +60,19 @@ sh_test(
     size = "small",
     srcs = ["run_renderer_test.sh"],
     data = [":mock_renderer_check"],
+)
+
+# The rows of BaselineTests.swift, as the web's renderer and Android's get them.
+genrule(
+    name = "baseline_pages",
+    testonly = True,
+    outs = ["baseline_pages.txt"],
+    cmd = "MOCK_RENDERER_CHECK=$(execpath :mock_renderer_check) $(execpath run_renderer_test.sh) --baseline-pages $@",
+    tools = [
+        "run_renderer_test.sh",
+        ":mock_renderer_check",
+    ],
+    visibility = ["//visibility:public"],
 )
 
 # The views of PictureSizeTests.swift as the web's renderer and Android's get

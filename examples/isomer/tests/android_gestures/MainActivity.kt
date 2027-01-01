@@ -130,6 +130,17 @@ class MainActivity : ComponentActivity() {
                 picture.value = null
                 say("pictures: ${pictures.size} compared, $misplaced wrong")
                 if (pictures.size < 80) wrong += "only ${pictures.size} pictures"
+                // What stands on a row's line of text.
+                val rows = baselineCases(this@MainActivity)
+                var astray = 0
+                for (case in rows) {
+                    picture.value = case.place
+                    frames()
+                    baselineFault(case, window.decorView, density)?.let { wrong += it; astray += 1 }
+                }
+                picture.value = null
+                say("rows: ${rows.size} compared, $astray wrong")
+                if (rows.size < 39) wrong += "only ${rows.size} rows"
                 val textColors = textColorFaults()
                 say("coloured text: ${textColors.ifEmpty { "as it should be" }}")
                 wrong += textColors

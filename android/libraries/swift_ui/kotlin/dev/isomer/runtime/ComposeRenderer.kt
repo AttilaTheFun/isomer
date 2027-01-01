@@ -256,6 +256,9 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.layout
@@ -994,6 +997,15 @@ private fun rigidWidth(c: UNode): Boolean {
     return content.size == 1 && rigidWidth(content[0])
 }
 
+/** A symbol of the font size `points` stands on a line of text as a capital of
+ *  that size does, half of it above its middle (a capital is 0.7046 of the
+ *  size in San Francisco, and a symbol is centred on it). */
+private fun Modifier.onCapitalsLine(points: Double): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val line = (placeable.height / 2f + (points * 0.3523).dp.toPx()).roundToInt()
+    layout(placeable.width, placeable.height, mapOf(FirstBaseline to line, LastBaseline to line)) { placeable.place(0, 0) }
+}
+
 @Composable
 private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val j = n.attrs
@@ -1076,13 +1088,27 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         share(spacers)
         val width = if (constraints.hasBoundedWidth && (greedyIndices.isNotEmpty() || j.growW)) constraints.maxWidth
             else (placeables.sumOf { it?.width ?: 0 } + gaps).coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = (placeables.maxOfOrNull { it?.height ?: 0 } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        // `.firstTextBaseline`, `.lastTextBaseline`: how far down each child's
+        // line of text is. One without text stands on it.
+        val line = when (j.params.str("alignBaseline")) { "first" -> FirstBaseline; "last" -> LastBaseline; else -> null }
+        val lines = line?.let { guide ->
+            placeables.map { pl -> pl?.let { p -> p[guide].takeIf { it != AlignmentLine.Unspecified } ?: p.height } ?: 0 }
+        }
+        val above = lines?.maxOrNull() ?: 0
+        val content = if (lines == null) placeables.maxOfOrNull { it?.height ?: 0 } ?: 0
+            else above + (lines.indices.maxOfOrNull { (placeables[it]?.height ?: 0) - lines[it] } ?: 0)
+        val height = content.coerceIn(constraints.minHeight, constraints.maxHeight)
         val beyond = placeables.sumOf { it?.width ?: 0 } + gaps - width
         layout(width, height) {
             var x = if (beyond > 0) -(beyond * (1 + overflow) / 2).roundToInt() else 0
             for (i in 0 until count) {
                 val pl = placeables[i] ?: continue
-                val y = when (vertical) { "top" -> 0; "bottom" -> height - pl.height; else -> (height - pl.height) / 2 }
+                val y = when {
+                    lines != null -> (height - content) / 2 + above - lines[i]
+                    vertical == "top" -> 0
+                    vertical == "bottom" -> height - pl.height
+                    else -> (height - pl.height) / 2
+                }
                 pl.placeRelative(x, y)
                 x += pl.width + spacingPx
             }
@@ -1518,6 +1544,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             val entry = if (symbol.isNotEmpty()) Symbols.named(symbol) else null
             if (entry != null) {
                 val size = (j.size.orElse(17.0) * 1.15).dp
+                val m = m.onCapitalsLine(j.size.orElse(17.0))
                 val tint = onSelection(colorOf(j, "color") ?: Color.Black)
                 val secondary = hexColorOf(j.params.str("symbol2") ?: "")
                 if (secondary != null && entry.inner.isNotEmpty()) {

@@ -5114,6 +5114,10 @@ struct Main {
             checkPictureSizes(mock, writing: CommandLine.arguments[at + 1])
             exit(failures == 0 ? 0 : 1)
         }
+        if let at = CommandLine.arguments.firstIndex(of: "--baseline-pages"), at + 1 < CommandLine.arguments.count {
+            writeBaselinePages(mock, to: CommandLine.arguments[at + 1])
+            exit(failures == 0 ? 0 : 1)
+        }
         Runtime.shared.installRootView { ToggleScreen() }
         Runtime.shared.start(host: StubHost(), width: 320, height: 480)
 
