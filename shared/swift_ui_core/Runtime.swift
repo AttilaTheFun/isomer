@@ -1702,6 +1702,9 @@ package final class Runtime {
     /// read to see that state goes with its views.
     package var stateOwnerCount: Int { storage.types.count }
     package var keptStateCount: Int { storage.locations.count }
+    /// How many places and views the last whole build was asked about as it
+    /// dropped the state of views gone (tests).
+    package var ownersAsked = 0
     var stateReaders: [String: Set<String>] = [:]
     var compositeStateReads: [String: Set<String>] = [:]
     var stateReadStack: [[String]] = []

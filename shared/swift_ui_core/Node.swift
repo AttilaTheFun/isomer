@@ -658,6 +658,10 @@ package final class RenderNode {
     var measuredProposal = ProposedSize()
     var measuredAxis = StackAxis.vertical
     var measuredSize = CGSize.zero
+    /// Whether a stack stretches it, along each axis asked in the pass
+    /// (`isFlexible`): two bits an axis, asked and yes.
+    var flexibleInPass = 0
+    var flexibleKnown: UInt8 = 0
 
     /// Layout kept from frame to frame (Layout.swift): the node's
     /// `contentEpoch`, in-place changes and the layout's inputs when it was
@@ -1271,8 +1275,9 @@ func _viewKind(_ view: any View) -> _ViewKind {
     // yes to scanned every conformance in the program the first time, two
     // to five of them for every type of view, most of a chat's first build.
     if !_bodyIsNever(view) && !_verifyViewKinds {
-        _viewKinds[id] = []
-        return []
+        let kind = _compositeKind(view)
+        _viewKinds[id] = kind
+        return kind
     }
     // One answer for every instantiation of a generic view (a VStack of
     // any content): what it conforms to does not depend on what it holds,
@@ -1292,9 +1297,23 @@ func _viewKind(_ view: any View) -> _ViewKind {
         if let descriptor { _viewKindsByDescriptor[descriptor] = kind }
     }
     if _verifyViewKinds, !_bodyIsNever(view), !kind.isEmpty { _viewKindMismatches.append("\(type(of: view))") }
-    _viewKinds[id] = _bodyIsNever(view) ? kind : []
+    _viewKinds[id] = _bodyIsNever(view) ? kind : _compositeKind(view)
     return _viewKinds[id]!
 }
+
+/// What a view with a body of its own is: nothing more, but for the content
+/// an app's modifier modifies, which a list and the containers look through.
+/// (Told by its generic type: asked as a cast, it would cost every other
+/// type of view a scan of the conformances.)
+private func _compositeKind(_ view: any View) -> _ViewKind {
+    _isStruct(type(of: view)) && _typeDescriptor(type(of: view)) == _modifierContentDescriptor ? .around : []
+}
+
+private struct _AnyModifier: ViewModifier {
+    func body(content: Content) -> EmptyView { EmptyView() }
+}
+
+private let _modifierContentDescriptor = _typeDescriptor(_ViewModifier_Content<_AnyModifier>.self)
 
 nonisolated(unsafe) private var _viewKindsByDescriptor: [UnsafeRawPointer: _ViewKind] = [:]
 
@@ -1421,12 +1440,13 @@ func appendChildrenByKind(
     // Any other modifier over several views (`controls.padding(…)` where the
     // controls are a ViewBuilder's several views) applies to each of them,
     // which stay the container's children, as in SwiftUI (AroundViews.swift).
-    if kind.contains(.around), let modifier = view as? _AroundViews {
+    // (A composite's body comes to them below.)
+    if kind.contains(.around), !kind.isComposite, let modifier = view as? _AroundViews {
         if var sub = modifier._within(ctx) {
             appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
             return
         }
-        if let several = _severalViews(view, ctx) {
+        if _mayStandForSeveral(view), let several = _severalViews(view, ctx) {
             for (place, once) in several.once.reversed() {
                 var sub = ctx.descend(place)
                 _ = buildNode(view: once, ctx: &sub)

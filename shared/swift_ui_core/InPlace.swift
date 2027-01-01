@@ -703,7 +703,7 @@ private let _describeSkipped: Set<String> = [
     "children", "background", "overlay", "navigationContent", "rebuildSite", "contentEpoch",
     "isReusedSubtreeRoot", "frame", "measuredChildSizes", "scrollContentSize",
     // (What layout keeps on a node from its last pass.)
-    "measuredInPass", "measuredProposal", "measuredAxis", "measuredSize", "gridColumnWidths", "fitsChosen",
+    "measuredInPass", "flexibleInPass", "flexibleKnown", "measuredProposal", "measuredAxis", "measuredSize", "gridColumnWidths", "fitsChosen",
     "laidOutEpoch", "laidOutMutations", "laidOutInputs", "placedEpoch", "placedMutations", "placedInputs",
     "measurePure", "placePure", "placedFrame", "layoutMutations", "chromeExpandedAt", "reportsCheckedAt", "hasReports",
 ]
