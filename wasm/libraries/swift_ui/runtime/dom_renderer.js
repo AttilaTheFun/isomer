@@ -3578,20 +3578,29 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         }
         // `.pickerStyle(.inline)`: the choices themselves, a row each, as
         // SwiftUI draws them in a Form: iOS's rows with the chosen one
-        // checked in the tint, the Mac's radio buttons (two columns wide).
+        // checked in the tint, the Mac's radio buttons in a line (two columns
+        // wide). In a row the label comes first: a row of its own on iOS,
+        // at the line's start on the Mac.
         if (n.view === "picker" && p.style === "inline") {
           const choices = n.options || [];
           const chosen = Number(n.v) || 0;
-          const mac = isDesktop();
+          const mac = isDesktop(), line = mac && inRow;
+          const title = inRow && p.labelsHidden !== "1" ? p.title || "" : "";
+          const titled = title !== "";
+          const ruled = (first) => (!mac && !first ? "0.5px solid var(--iso-separator)" : "none");
           return h("div", {
-            ...props, role: "radiogroup",
-            style: { ...props.style, display: "flex", flexDirection: "column", alignSelf: "stretch", width: "100%", minWidth: 0 },
-          }, choices.map((title, i) => h("button", {
+            ...props, role: "radiogroup", "aria-label": p.title || undefined,
+            style: { ...props.style, display: "flex", alignSelf: "stretch", width: "100%", minWidth: 0,
+              ...(line ? { flexWrap: "wrap", alignItems: "center", columnGap: 12 } : { flexDirection: "column" }) },
+          }, title ? h("span", { key: "title", "aria-hidden": true, style: {
+            display: "flex", alignItems: "center", minHeight: mac ? 24 : 44, flex: "1 1 auto", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
+          } }, title) : null,
+          choices.map((title, i) => h("button", {
             key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen, disabled,
             onClick: (e) => { e.stopPropagation(); sendEvent(n.edit, String(i)); },
             style: {
-              display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: mac ? 24 : 44, padding: 0,
-              border: "none", borderTop: !mac && i > 0 ? "0.5px solid var(--iso-separator)" : "none",
+              display: "flex", alignItems: "center", gap: line ? 5 : 8, width: line ? "auto" : "100%", minHeight: mac ? 24 : 44, padding: 0,
+              border: "none", borderTop: ruled(i === 0 && !titled),
               background: "none", color: "inherit", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
               textAlign: "left", cursor: "pointer", ...faded,
             },

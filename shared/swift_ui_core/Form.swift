@@ -90,14 +90,7 @@ extension Section: _PrimitiveView {
         sub.env.formRow = true
         let column = formSection(outlinedRows(buildChildren(of: content, ctx: &sub)), ctx: ctx)
         if let header {
-            var hsub = ctx.descend("header")
-            hsub.env.formRow = false
-            hsub.env.font = .footnote
-            hsub.env.foregroundColor = Color.secondary
-            let box = RenderNode.box(child: buildNode(view: header, ctx: &hsub))
-            box.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
-            box.formRole = "header"
-            column.children.insert(box, at: 0)
+            column.children.insert(formHeader(header, ctx: ctx.descend("header")), at: 0)
         }
         if let footer {
             // Footnote, secondary — applied through the environment so the
@@ -117,6 +110,35 @@ extension Section: _PrimitiveView {
         }
         return column
     }
+}
+
+@MainActor
+private func formHeader(_ header: any View, ctx: BuildContext) -> RenderNode {
+    var ctx = ctx
+    ctx.env.formRow = false
+    ctx.env.font = .footnote
+    ctx.env.foregroundColor = Color.secondary
+    let box = RenderNode.box(child: buildNode(view: header, ctx: &ctx))
+    box.padding = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+    box.formRole = "header"
+    return box
+}
+
+/// An inline picker outside any Section is a section of its own, its label
+/// the heading, as in SwiftUI. Its row then shows the choices alone: said on
+/// its node, so the picker is built with the Form, not by itself.
+@MainActor
+private func pickerSection(_ row: RenderNode, ctx: BuildContext) -> RenderNode? {
+    guard case .hostView(var spec) = row.kind, spec.kind == "picker", spec.params["style"] == "inline",
+          let title = spec.params["title"], !title.isEmpty,
+          spec.params["labelsHidden"] != "1" || spec.params["heading"] == "1" else { return nil }
+    spec.params["labelsHidden"] = "1"
+    spec.params["heading"] = "1"
+    row.kind = .hostView(spec)
+    row.pinRebuildSite()
+    let section = formSection([row], ctx: ctx)
+    section.children.insert(formHeader(Text(title), ctx: ctx.descend("heading." + spec.id)), at: 0)
+    return section
 }
 
 /// A Form's section of `rows`, without a header or a footer: a rounded white
@@ -201,6 +223,9 @@ extension Form: _PrimitiveView {
             if isFormSection(child) {
                 endLoose()
                 sections.append(child)
+            } else if let section = pickerSection(child, ctx: ctx) {
+                endLoose()
+                sections.append(section)
             } else {
                 loose.append(child)
             }

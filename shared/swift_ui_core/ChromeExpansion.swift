@@ -173,6 +173,12 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             get: { value },
             set: { onChange?($0) }
         ))
+    case "picker" where spec.params["style"] == "inline" && spec.params["formRow"] == "1":
+        return DrawnInlinePicker(
+            title: spec.params["labelsHidden"] == "1" ? "" : spec.params["title"] ?? "",
+            options: spec.options, selectedIndex: Int(value) ?? 0, tint: child.tint,
+            onSelect: { onChange?(String($0)) }
+        ).disabled(spec.params["disabled"] == "1")
     case "picker":
         let selected = Int(value) ?? 0
         let label = spec.options.indices.contains(selected)

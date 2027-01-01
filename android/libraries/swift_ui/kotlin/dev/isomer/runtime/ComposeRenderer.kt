@@ -3485,9 +3485,16 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 return
             }
             // `.pickerStyle(.inline)`: the choices themselves, a row each,
-            // Material's single choice: a radio button and its label.
+            // Material's single choice: a radio button and its label. In a
+            // row the picker's own label comes first.
             if (view == "picker" && pickerStyle == "inline") {
+                val heading = if (inRow && p.str("labelsHidden") != "1") p.str("title") else ""
                 Column(m.fillMaxWidth().selectableGroup()) {
+                    if (heading.isNotEmpty()) {
+                        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(heading, style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
+                        }
+                    }
                     labels.forEachIndexed { index, option ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)

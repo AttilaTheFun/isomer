@@ -1,6 +1,6 @@
 // A disabled `Picker` in each of its styles: its buttons are the browser's
 // own disabled ones (no press, no key, no focus) and faded; an enabled one's
-// are neither.
+// are neither. And what an inline one shows of its label.
 
 import { FakeNode, committed, openPage } from "./fake_page.mjs";
 
@@ -38,6 +38,21 @@ for (const [name, params] of Object.entries(styles)) {
       [buttons.length > 0, buttons.every(isOff), buttons.some(isOff), buttons.every(isFaded), buttons.some(isFaded)],
       [true, disabled, disabled, disabled, disabled]);
   }
+}
+
+// An inline picker's label: the first of its rows in a Form's row, its
+// group's name for a screen reader wherever it is.
+for (const [name, params, words] of [
+  ["in a row", { formRow: "1" }, ["Colour", "Red", "Green"]],
+  ["under a heading", { formRow: "1", labelsHidden: "1" }, ["Red", "Green"]],
+  ["outside a row", {}, ["Red", "Green"]],
+]) {
+  const container = body.appendChild(new FakeNode("div"));
+  createDOMTreeRenderer({ container, sendEvent: () => {} }).render({ k: "stack", axis: "v", ch: [
+    { k: "hostView", view: "picker", v: "0", edit: "pick", options: ["Red", "Green"], params: { style: "inline", title: "Colour", ...params } }] });
+  await committed();
+  const group = container.all().find((element) => element.attributes.role === "radiogroup");
+  check(`an inline picker ${name}`, [group.attributes["aria-label"], group.childNodes.map((row) => row.textContent)], ["Colour", words]);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

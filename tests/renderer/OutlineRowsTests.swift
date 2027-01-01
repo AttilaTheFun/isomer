@@ -205,6 +205,32 @@ func checkOutlineRows(_ mock: MockRenderer) {
     model.open = false
     frame = settled()
     expect(sections(frame) == ["First, Group, Under", "Second", "Third", "Last", "In one"], "a view that becomes a section: \(sections(frame))")
+
+    // An inline picker outside any is one of its own, its label the heading.
+    struct Size: View {
+        @State private var size = "S"
+        var body: some View {
+            Picker("Size", selection: $size) { Text("S").tag("S"); Text("M").tag("M") }.pickerStyle(.inline)
+        }
+    }
+    frame = show(Form {
+        Text("First")
+        Size()
+        Text("Last")
+        Section { Size() }
+        Size().labelsHidden()
+    })
+    func heads() -> [String] {
+        flatNodes(frame.root) { param($0, "form") == "section" }.map { section in
+            let picker = flatNodes(section) { $0.view == "picker" }.first
+            return flatNodes(section) { param($0, "form") == "header" }.map(words).joined()
+                + (picker.map { "/\(param($0, "labelsHidden") == "1" ? "" : param($0, "title") ?? "")/\($0.v ?? "")" } ?? "")
+        }
+    }
+    expect(heads() == ["", "Size//0", "", "/Size/0", "//0"], "inline pickers' labels: \(heads())")
+    frame.send(flatNodes(frame.root) { $0.view == "picker" }[0].edit, "1")
+    frame = settled()
+    expect(heads() == ["", "Size//1", "", "/Size/0", "//0"], "chosen, its heading stays one: \(heads())")
 }
 
 private struct Person: Identifiable, Hashable {
