@@ -45,6 +45,16 @@ func checkToolbarViews(_ mock: MockRenderer) {
     expect(bare["trailingSymbols"]?.prefix(2) == ["arrow.uturn.backward", "arrow.uturn.forward"] && bare["trailingLabels"]?.prefix(2) == ["Undo", "Redo"],
            "a button with a symbol shows it, named by its title")
 
+    // A ForEach's views are an item each, and nothing is no item.
+    let marks = ["Bold", "Italic", "Underline"]
+    let each = bar(Text("Page").toolbar { ForEach(marks, id: \.self) { mark in Button(mark) {} } })
+    expect(each["trailingItems"] == marks, "an item for each of a ForEach's: \(each)")
+    let none: [String] = [], shown = !edited.isEmpty
+    for (name, empty) in [("an if that is false", bar(Text("Page").toolbar { if shown { Button("Never") {} } })),
+                          ("an empty ForEach", bar(Text("Page").toolbar { ForEach(none, id: \.self) { Text($0) } }))] {
+        expect(empty.values.allSatisfy { $0.isEmpty }, "\(name) adds no item: \(empty)")
+    }
+
     // Their taps are theirs.
     _ = bar(Text("Page").toolbar {
         Button("Undo") { edited.append("undo") }
