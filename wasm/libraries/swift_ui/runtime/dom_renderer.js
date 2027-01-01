@@ -5330,7 +5330,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             if (perPoint !== 1) give(`${perPoint}x`);
           }
           else if (scaling === "stretch") {
-            s.width = freeW ? "auto" : "100%"; s.height = freeH || parentAxis === "h" ? "auto" : "100%";
+            s.width = freeW ? "auto" : 0; s.height = freeH || parentAxis === "h" ? "auto" : "100%";
+            // (Wide as it is offered by its least width: its pixels don't
+            // count when what is around it shares out a row.)
+            if (!freeW) s.minWidth = parentAxis === "h" ? 0 : "100%";
             if (freeW || freeH) s.flexGrow = s.flexShrink = 0;
             // (An equal share of what its stack has left.)
             else if (parentAxis === "h" || parentAxis === "v") s.flexBasis = 0;
@@ -5343,7 +5346,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             }
           } else if (freeH) Object.assign(s, { width: "100%", height: "auto" });
           else if (freeW) Object.assign(s, { width: "auto", height: parentAxis === "h" ? "auto" : "100%", maxWidth: "none", flexShrink: 0 });
-          else if (scaling === "fill") Object.assign(s, { width: "100%", height: "100%" });
+          else if (scaling === "fill") Object.assign(s, { width: 0, minWidth: parentAxis === "h" ? 0 : "100%", height: "100%" });
           else {
             // An <img> only ever shrinks to its limits, keeping its
             // proportions. So it is told its picture is 500 times as large,

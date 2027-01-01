@@ -2366,6 +2366,8 @@ package final class FlatTreeEncoder {
         }
         if node.fixedWidth != nil { w = false }
         if node.fixedHeight != nil { h = false }
+        // With proportions of its own its height follows from its width.
+        if node.aspectRatio != nil { h = false }
         // At its ideal size (`.fixedSize()`) nothing in it is offered room.
         if let fixed = node.fixedSize {
             if fixed.contains("h") { w = false }

@@ -159,6 +159,19 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
             expect(near(drawn[address!.absoluteString]?.dest, [40, 45, 20, 10]), "a picture's scale is its pixels to a point (\(drawn))")
         }
     }
+    // Which views ask a component host for room: one that stretches, both ways;
+    // with proportions or an ideal size around it, not the way those decide.
+    for (view, across, down) in [
+        (AnyView(Image("picture").resizable()), true, true),
+        (AnyView(Image("picture").resizable().scaledToFit()), false, false),
+        (AnyView(Image("picture")), false, false),
+        (AnyView(Image("picture").resizable().aspectRatio(2, contentMode: .fit)), true, false),
+        (AnyView(Image("picture").resizable().fixedSize(horizontal: false, vertical: true)), true, false),
+        (AnyView(HStack { Color.red; Spacer() }.fixedSize()), false, false),
+    ] {
+        let node = HostFrame(show(view, width: 100, height: 100)).root
+        expect(node.growW == across && node.growH == down, "what asks for room: \(node.growW) and \(node.growH), not \(across) and \(down)")
+    }
     // A frame around it has its own alignment.
     _ = show(Image("picture").resizable().scaledToFit().frame(width: 100, height: 100, alignment: .top), width: 100, height: 100)
     runtime.drawTree(root: mock.lastTree!)

@@ -175,6 +175,8 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   beside it moves out. In Safari and Firefox what is beyond its share is cut
   (they take no `overflow: visible` on an image). And a `.scaledToFit()`
   picture above one that stretches takes the height it wants, not half.
+- **A `VStack` taller than its frame** starts at the frame's top here and on
+  Android, and runs over its bottom; SwiftUI centres it, over both.
 - **The web's fastbuild overflows the stack** (the Storybook's: "RangeError: Maximum call stack size exceeded", a
   WebAssembly native stack overflow, in FlatTreeEncoder's flatten); `-c
   opt` builds work and are what ships.
