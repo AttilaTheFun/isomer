@@ -116,20 +116,25 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
     }
     // Anything wider than a scroll that goes up and down (or higher than one
     // that goes across) lies over both its edges alike, as SwiftUI's.
+    // And a row of frames wider than its place, its gaps as they are.
     struct Beyond: View {
         let axis: Axis.Set
-        var body: some View {
-            ScrollView(axis) {
+        @ViewBuilder var body: some View {
+            if axis.isEmpty { HStack(spacing: 12) {
+                Color.blue.frame(width: 100, height: 10)
+                Color.red.frame(width: 80, height: 10).accessibilityIdentifier("beyond")
+            }.frame(width: 160, height: 40) } else { ScrollView(axis) {
                 if axis == .vertical {
                     VStack(spacing: 8) { Word(); Color.red.frame(width: 400, height: 10).accessibilityIdentifier("beyond") }
                 } else {
                     HStack(spacing: 8) { Word(); Color.red.frame(width: 10, height: 200).accessibilityIdentifier("beyond") }
                 }
-            }.frame(width: 160, height: 40)
+            }.frame(width: 160, height: 40) }
         }
     }
     let beyond: [(axis: Axis.Set, colour: [Double], word: [Double])] = [
         (.vertical, [-120, 28.33, 400, 10], [72, 0, 16, 20.33]), (.horizontal, [24, -80, 10, 200], [0, 9.83, 16, 20.33]),
+        ([], [96, 15, 80, 10], []),
     ]
     var pages = ""
     for big in [false, true] {
@@ -171,7 +176,7 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
         for (axis, wanted, _) in beyond {
             let tree = show(Beyond(axis: axis), width: 160, height: 40)
             let placed = wanted.map { String($0) }.joined(separator: " ")
-            pages += "\(axis == .vertical ? "vscroll" : "hscroll")|colour|beyond|160|40|\(placed)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
+            pages += "\(axis.isEmpty ? "row" : axis == .vertical ? "vscroll" : "hscroll")|colour|beyond|160|40|\(placed)|\(Data(FlatTreeEncoder().encode(root: tree)).base64EncodedString())\n"
         }
         do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
         return
@@ -179,9 +184,9 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
 
     for (axis, wanted, word) in beyond {
         let views = laidOutViews(runtime.layoutTree(root: show(Beyond(axis: axis), width: 160, height: 40)).0)
-        for (name, place) in [("beyond", wanted), ("word", word)] {
+        for (name, place) in [("beyond", wanted), ("word", word)] where !place.isEmpty {
             let frame = views.first { $0.identifier == name }?.frame
-            expect(near(frame, place), "a colour beyond its scroll's edges: \(name) (\(String(describing: frame)), not \(place))")
+            expect(near(frame, place), "a colour beyond its place's edges: \(name) (\(String(describing: frame)), not \(place))")
         }
     }
 

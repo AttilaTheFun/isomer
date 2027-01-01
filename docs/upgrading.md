@@ -864,7 +864,8 @@ own changes, and this page gathers them.
   the leading edge (or the top). Give it a `.frame(maxWidth: .infinity)` of its
   own, or scroll both ways, if all of it is to be seen.
 - **A `.frame(width:height:)` keeps its size on Android** where there is less
-  room, centred over the edges. It shrank to the room there was.
+  room, centred over the edges, and so does an `HStack` of them. It shrank to
+  the room there was.
 - **A view with an `.aspectRatio` no longer asks for the height that is left,**
   on the web and Android: its width decides it. And `.fixedSize()` no longer
   grows on its axis. A background behind one may be lower than it was.
