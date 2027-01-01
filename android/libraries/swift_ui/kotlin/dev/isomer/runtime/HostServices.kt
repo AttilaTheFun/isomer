@@ -43,6 +43,12 @@ object HostServices {
     /** Fires when an async image finishes loading (recompose / re-render). */
     var onImageLoaded: (() -> Unit)? = null
 
+    /** Whether the system draws the bitmaps (Compose): their textures are
+     *  then uploaded as they are decoded, ahead of the first frame that
+     *  draws them. The drawn renderer uploads its own from them, and the
+     *  system's would only take up as much memory again. */
+    @Volatile var systemDrawsBitmaps = true
+
     // MARK: Images
 
     private class ImageEntry {
@@ -72,7 +78,7 @@ object HostServices {
                     val bitmap = loadBitmap(source, isRemote)
                     // Start the texture upload now, on the render thread,
                     // rather than at the first frame that draws it.
-                    bitmap?.prepareToDraw()
+                    if (systemDrawsBitmaps) bitmap?.prepareToDraw()
                     created.bitmap = bitmap
                     created.state = if (bitmap != null) 1 else 2
                     onImageLoaded?.invoke()
@@ -118,7 +124,7 @@ object HostServices {
                 }
                 if (!matrix.isIdentity) bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
             }
-            bitmap.prepareToDraw()
+            if (systemDrawsBitmaps) bitmap.prepareToDraw()
             images[source] = ImageEntry().also { it.bitmap = bitmap; it.state = 1 }
             onImageLoaded?.invoke()
             bitmap

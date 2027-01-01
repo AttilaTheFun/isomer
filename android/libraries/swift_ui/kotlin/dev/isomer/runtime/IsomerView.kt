@@ -74,6 +74,7 @@ class IsomerView(context: Context) : FrameLayout(context) {
         // Process-wide: it reaches the view through NativeBridge.surface,
         // which only an attached IsomerView holds (onDetachedFromWindow).
         NativeBridge.onImageLoaded = { NativeBridge.surface?.requestRender() }
+        HostServices.systemDrawsBitmaps = false
         surface.setOnTouchListener { _, event ->
             val kind = when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) 4 else 0
