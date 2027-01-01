@@ -235,6 +235,12 @@ func checkOutlineRows(_ mock: MockRenderer) {
     Runtime.shared.resize(width: 1000, height: 800)
     frame = settled()
     expect(heads() == ["/Size/1", "/Size/0", "//0"], "a row in a wide window: \(heads())")
+    let before = Runtime.shared.hostHorizontalSizeClass
+    defer { Runtime.shared.hostHorizontalSizeClass = before }
+    Runtime.shared.hostHorizontalSizeClass = .regular
+    Runtime.shared.start(host: StubHost(), width: 1000, height: 800)
+    frame = settled()
+    expect(heads() == ["", "Size//1", "", "/Size/0", "//0"], "a section of its own on an iPad: \(heads())")
 }
 
 private struct Person: Identifiable, Hashable {

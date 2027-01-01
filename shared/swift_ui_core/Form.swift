@@ -124,13 +124,26 @@ private func formHeader(_ header: any View, ctx: BuildContext) -> RenderNode {
     return box
 }
 
-/// An inline picker outside any Section is a section of its own in a window
-/// as narrow as a phone's, its label the heading, as on the iPhone; on the
-/// Mac it stays a row among the others. Its row then shows the choices alone:
-/// said on its node, so the picker is built with the Form, not by itself.
+/// Whether an inline picker outside any Section is a section of its own, its
+/// label the heading: on an iPhone and an iPad (whose hosts say their size
+/// class) and on Android, and in a browser or a drawn window as narrow as a
+/// phone's. On the Mac it stays a row among the others.
+@MainActor
+private var picksInSections: Bool {
+    #if os(macOS)
+    return false
+    #elseif os(Android)
+    return true
+    #else
+    return Runtime.shared.hostHorizontalSizeClass != nil || Runtime.shared.compactWidth
+    #endif
+}
+
+/// That section. Its row shows the choices alone: said on its node, so the
+/// picker is built with the Form, not by itself.
 @MainActor
 private func pickerSection(_ row: RenderNode, ctx: BuildContext) -> RenderNode? {
-    guard Runtime.shared.compactWidth, case .hostView(var spec) = row.kind, spec.kind == "picker", spec.params["style"] == "inline",
+    guard picksInSections, case .hostView(var spec) = row.kind, spec.kind == "picker", spec.params["style"] == "inline",
           let title = spec.params["title"], !title.isEmpty,
           spec.params["labelsHidden"] != "1" || spec.params["heading"] == "1" else { return nil }
     spec.params["labelsHidden"] = "1"
