@@ -308,6 +308,21 @@ for (const [toggle, expected] of [["1", "true"], ["0", "false"], [undefined, nul
   check("Escape clears a search field first", await escape(sheet(), { field: { type: "search", value: "word" } }), [false, []]);
 }
 {
+  // A click beside an alert leaves it up, and closes a dialog.
+  const beside = async (params) => {
+    events.length = 0;
+    const container = body.appendChild(new FakeNode("div"));
+    createDOMTreeRenderer({ container, sendEvent: (id, value) => events.push([id, value]) })
+      .render({ k: "stack", axis: "z", ch: [box({}), { k: "presentation", style: "alert", title: "Sure?", dismiss: "dismiss", params, ch: [box({})] }] });
+    await committed();
+    const dimmed = container.all().find((element) => element.childNodes.some((child) => read(child, "role") === "alertdialog"));
+    dimmed.click();
+    return events.map(([id]) => id);
+  };
+  check("a click beside a dialog closes it", await beside(), ["dismiss"]);
+  check("a click beside an alert doesn't", await beside({ nodismiss: "1" }), []);
+}
+{
   // A button whose style shows its press: told of it, wherever the pointer
   // is let go, and never by another pointer.
   const button = await draw(box({ params: { pressable: "1", press: "held" } }));
