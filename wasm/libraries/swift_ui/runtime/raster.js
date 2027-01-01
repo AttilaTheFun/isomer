@@ -122,7 +122,7 @@ export function createRasterHost({ scale = 1, invalidate = () => {} } = {}) {
       entry = { state: 0, width: 0, height: 0, bitmap: null };
       images.set(src, entry);
       const image = registeredImages.get(src);
-      if (image?.owner) image.caches.add(images);
+      if (image) image.caches.add(images);
       if (image?.picture?.close) {
         const bitmap = image.picture;
         return Object.assign(entry, { state: 1, width: bitmap.width, height: bitmap.height, bitmap });

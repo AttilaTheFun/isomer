@@ -11,6 +11,9 @@ internal import IsomerSwiftUI
 package import IsomerFFI
 internal import IsomerNetworkHost
 internal import IsomerLocationHost
+#if canImport(ImageIO) && !canImport(Darwin)
+import ImageIO
+#endif
 
 import IsomerGPURenderer
 
@@ -107,6 +110,21 @@ package func isoSetDisplayScale(scale: Double) {
     }
 }
 
+/// A picture ImageIO decoded goes from the page with the app's last reference
+/// to it: its bytes, and what a renderer that draws made of them. After the
+/// frame that no longer shows it, and on the page's thread (the reference may
+/// have gone on any).
+@MainActor
+private func releasePictures() {
+    #if canImport(ImageIO) && !canImport(Darwin)
+    guard _ImageIOHost.release == nil, let host = Runtime.shared.host else { return }
+    nonisolated(unsafe) let drawing = host
+    _ImageIOHost.release = { source in
+        Task { @MainActor in drawing.registerImage(source, bytes: []) }
+    }
+    #endif
+}
+
 @ExportedFunction
 package func isoStart(host: any WebHost, renderer: String, width: Double, height: Double) {
     PlatformBridges.current = WebPlatformBridge()
@@ -124,6 +142,7 @@ package func isoStart(host: any WebHost, renderer: String, width: Double, height
         if Runtime.shared.host == nil {
             _ = _application_main(0, nil)
         }
+        defer { releasePictures() }
         // A head elsewhere, for a page serving the app's session
         // (runtime/session_host.js: web-view mode, docs/modes.md): the tree
         // goes out as the head's renderer takes it (Apple's tree renderer's,

@@ -934,8 +934,9 @@ export async function boot({
     epochMillis() { return Date.now(); },
     registerImage(source, bytes) {
       registerImageBytes(source, bytes);
-      // Nodes drawn by this source render again with its new bytes.
-      if (reactTree) reactTree.invalidate();
+      // Nodes drawn by this source render again with its new bytes (none: the
+      // app let go of it, and no node shows it).
+      if (bytes?.length && reactTree) reactTree.invalidate();
     },
     renderTree(tree) {
       if (disposed) return;

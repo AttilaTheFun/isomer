@@ -213,6 +213,17 @@ check("a guest's picture takes nobody else's place", [after(), resolveImageSourc
 check("nor holds up its frames", thief.drawn.length, 4);
 thief.stop();
 check("nor does its end", after(), before);
+
+// The page's own picture, let go of: no address, and no canvas keeps it.
+globalThis.fetch = async () => ({ ok: true, blob: async () => null });
+const pagesOwn = createRasterHost();
+pagesOwn.imageInfo(pages, true);
+await settle();
+decodes.at(-1).resolve();
+await settle();
+const loaded = pagesOwn.imageInfo(pages, true).state;
+registerImageBytes(pages, new Uint8Array());
+check("the page's picture goes", [loaded, resolveImageSource(pages), pagesOwn.imageInfo(pages, true).state], [1, pages, 0]);
 check("the owner's is drawn still", createRasterHost().imageInfo(theirs, true).state, 1);
 owner.frame(pages + "2", "AAEC");
 registerImageBytes(pages + "2", new Uint8Array([2]));

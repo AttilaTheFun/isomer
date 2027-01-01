@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>What a page keeps of the pictures an app lets go of</title>
+<body><div id="app" style="width: 400px; height: 300px"></div>
+<script type="module">
+import { mountIsomer } from "./runtime/boot.js";
+
+// The pictures the page holds, by their object URLs.
+let made = 0, most = 0;
+const held = new Set(), { createObjectURL, revokeObjectURL } = URL;
+URL.createObjectURL = (blob) => {
+  const url = createObjectURL.call(URL, blob);
+  made += 1;
+  held.add(url);
+  most = Math.max(most, held.size);
+  return url;
+};
+URL.revokeObjectURL = (url) => { held.delete(url); revokeObjectURL.call(URL, url); };
+
+mountIsomer(document.getElementById("app"), {
+  wasmURL: "./app.wasm", renderer: new URLSearchParams(location.search).get("renderer"),
+});
+const end = performance.now() + 30000;
+let none = performance.now();
+const look = () => {
+  const now = performance.now();
+  if (made === 0 || held.size > 0) none = now;
+  if (now < end && now - none < 1000) return setTimeout(look, 50);
+  // Two shown, and the two before them until the frame after. (Those replaced
+  // before the page's first frame were never handed over.)
+  const words = `${made} pictures, ${most} held at most and ${held.size} at the end`;
+  if (made >= 10 && most <= 4 && held.size === 0) console.log(`ok ${words}`); else console.error(words);
+  window.checked = true;
+};
+look();
+</script>
