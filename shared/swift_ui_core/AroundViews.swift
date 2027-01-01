@@ -13,9 +13,10 @@
 //   there once a view, as on iOS. `.onOpenURL` and
 //   `.onReceive` are there without a view too.
 //
-// What is around all a scroll view, a sheet, a cover or a popover shows is
-// around that as one: it appears with it, without a view too, and stays as
-// views in it come and go (`buildColumn(of:ctx:whole:)`, Node.swift). In a
+// What is around all a scroll view, a sheet, a cover, a popover or an overlay
+// shows is around that as one: it appears with it, without a view too, and
+// stays as views in it come and go (`buildColumn(of:ctx:whole:)`,
+// `buildLayers(of:ctx:)`, Node.swift). In a
 // window, a navigation stack or a stack it goes by its views, as above.
 //
 // Stacks and other containers follow it through `_severalViews`, a List as it
@@ -54,6 +55,16 @@ extension _AroundViews {
     var _isLife: Bool { false }
     @MainActor func _within(_ ctx: BuildContext) -> BuildContext? { nil }
     @MainActor func _alone(shown: Bool) -> (any View)? { shown ? _around(EmptyView(), all: "") : nil }
+}
+
+/// Whether a view is all its container shows, which then is there without a
+/// view in it too, and how the container has several.
+enum _WholeContent {
+    case no
+    /// One below the other (a scroll view, a sheet, a cover, a popover).
+    case below
+    /// Over each other (an overlay, a background, a mask).
+    case over
 }
 
 /// A modifier around several views, and the place of them all.

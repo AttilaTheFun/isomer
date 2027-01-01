@@ -296,7 +296,7 @@ extension View {
             let box = RenderNode.box(child: inner)
             var sub = ctx.descend("bg-content")
             sub.env.containerAlignment = ContainerAlignment(alignment, layer: true)
-            box.background = buildChildren(of: background, ctx: &sub)
+            box.background = buildLayers(of: background, ctx: &sub)
             box.backgroundAlignment = alignment
             return box
         }
@@ -317,7 +317,7 @@ extension View {
             let box = RenderNode.box(child: inner)
             var sub = ctx.descend("mask-content")
             sub.env.containerAlignment = ContainerAlignment(alignment, layer: true)
-            box.mask = buildChildren(of: mask, ctx: &sub)
+            box.mask = buildLayers(of: mask, ctx: &sub)
             box.maskAlignment = alignment
             return box
         }
@@ -622,7 +622,7 @@ extension View {
             let box = RenderNode.box(child: inner)
             var sub = ctx.descend("overlay-content")
             sub.env.containerAlignment = ContainerAlignment(alignment, layer: true)
-            box.overlay = buildChildren(of: overlay, ctx: &sub)
+            box.overlay = buildLayers(of: overlay, ctx: &sub)
             box.overlayAlignment = alignment
             return box
         }

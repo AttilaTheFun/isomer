@@ -864,3 +864,13 @@ own changes, and this page gathers them.
   `.onOpenURL` and `.onReceive` always listen.
 - **A tap beside an alert no longer closes it.** One of its buttons does, or
   Back on Android.
+
+## From 0.90 to 0.91
+
+- **`.onAppear` and `.task` around an `if` in a `Tab` wait for a view**, as in
+  a window and as in SwiftUI; they ran at once. A tab that loads what it shows
+  with the `.task` around an empty `if` stays empty for good: show something
+  meanwhile, or put it in a `ZStack` and the `.task` around that.
+- **Around all an `.overlay`, a `.background` or a `.mask` shows they run at
+  once**, without a view too, and not again as views come and go, as in
+  SwiftUI.
