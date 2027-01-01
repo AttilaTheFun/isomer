@@ -581,7 +581,10 @@ func buildPresentationNode(
     let scrimBox = RenderNode.box(child: scrim)
     scrimBox.expandsWidth = true
     scrimBox.expandsHeight = true
-    if presentation.content.presentationDismissDisabled {
+    // (A cover has no outside: a tap beside its controls is its own.)
+    var covers = false
+    if case .cover = presentation.style { covers = true }
+    if covers || presentation.content.presentationDismissDisabled {
         scrimBox.blocksBackgroundTaps = true
     } else {
         scrimBox.tapAction = presentation.dismiss
@@ -666,6 +669,7 @@ func buildPresentationNode(
     case .popover:
         let panel = RenderNode.box(child: presentation.content)
         panel.padding = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+        panel.blocksBackgroundTaps = true // as a sheet's
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = 14
         panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.3), radius: 16, x: 0, y: 4)
@@ -698,6 +702,7 @@ func buildPresentationNode(
 
         let panel = RenderNode.box(child: column)
         panel.padding = EdgeInsets(top: 20, leading: 24, bottom: 20, trailing: 24)
+        panel.blocksBackgroundTaps = true // as a sheet's
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = 14
         panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.3), radius: 24, x: 0, y: 6)

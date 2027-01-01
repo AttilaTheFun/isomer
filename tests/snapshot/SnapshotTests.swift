@@ -735,6 +735,63 @@ struct SnapshotRunner {
         }
     }
 
+    /// A tap on what is no control stays with a cover, a popover and an
+    /// alert: only one beside a popover's or a dialog's panel closes it.
+    @MainActor
+    static func checkPresentedTaps() {
+        enum Kind: CaseIterable { case cover, popover, alert }
+        for kind in Kind.allCases {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var frames: [String: CGRect] = [:]
+                host.onText = { frames[$0] = $1 }
+                Renderer.bind(SheetRenderer())
+                var base = true, showing = true, presses = 0
+                let shown = Binding(get: { showing }, set: { showing = $0 })
+                runtime.installRootView {
+                    Text("Behind").sheet(isPresented: Binding(get: { base }, set: { base = $0 })) {
+                        switch kind {
+                        case .cover:
+                            Text("Sheet").fullScreenCover(isPresented: shown) {
+                                VStack(spacing: 40) { Text("Label"); Button("Press") { presses += 1 } }
+                            }
+                        case .popover:
+                            Text("Sheet").popover(isPresented: shown) {
+                                VStack(spacing: 40) { Text("Label"); Button("Press") { presses += 1 } }
+                            }
+                        case .alert:
+                            Text("Sheet").confirmationDialog("Label", isPresented: shown, titleVisibility: .visible) {
+                                Button("Press") { presses += 1 }
+                            }
+                        }
+                    }
+                }
+                runtime.start(host: host, width: 390, height: 800)
+                for _ in 0..<4 { host.time += 0.5; runtime.renderFrame() }
+                @MainActor func tap(_ x: Double, _ y: Double) {
+                    runtime.pointerEvent(kind: 0, x: x, y: y)
+                    runtime.pointerEvent(kind: 1, x: x, y: y)
+                    for _ in 0..<2 { host.time += 0.5; runtime.renderFrame() }
+                }
+                func check(_ ok: Bool, _ what: String) {
+                    if !ok { failures += 1; print("FAIL \(kind): \(what)") }
+                }
+                guard let label = frames["Label"], let press = frames["Press"] else { return check(false, "not shown") }
+                tap(label.midX, label.midY)
+                check(showing && base, "a tap on its text closed it")
+                tap(label.midX, (label.maxY + press.minY) / 2)
+                check(showing && base, "a tap between its text and its button closed it")
+                if kind != .alert {
+                    tap(press.midX, press.midY)
+                    check(presses == 1 && showing && base, "its button takes a tap")
+                }
+                tap(5, 5)
+                check(showing == (kind == .cover) && base, "a tap in the window's corner")
+            }
+        }
+    }
+
     @MainActor
     static func checkSheetTaps() {
         let runtime = Runtime()
@@ -881,6 +938,7 @@ struct SnapshotRunner {
         checkCoveredDetail()
         checkSheetDrag()
         checkSheetTaps()
+        checkPresentedTaps()
         checkMenuParts()
         checkControlGroupInMenu()
 
