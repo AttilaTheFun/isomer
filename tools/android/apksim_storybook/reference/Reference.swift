@@ -58,11 +58,16 @@ struct WorkflowRun: Decodable {
 }
 
 struct Jobs: Decodable {
+    struct Step: Decodable {
+        let name: String
+        let conclusion: String?
+    }
     struct Job: Decodable {
         let name: String
         let conclusion: String?
         let started_at: String?
         let completed_at: String?
+        let steps: [Step]?
     }
     let jobs: [Job]
 }
@@ -87,6 +92,17 @@ struct GitHub {
     /// and passed, and kept them while it did. None when there are no such
     /// pictures: they are kept for 14 days.
     func pictures(of tree: String, mergedAs base: String) throws -> Artifact? {
+        try passed(tree, mergedAs: base)?.artifact
+    }
+
+    /// Whether that pull request's job ran this step of its and it passed, so
+    /// that a release of the very same tree needn't run it again. `step`: its
+    /// name, the version it checks in it.
+    func passed(step: String, tree: String, mergedAs base: String) throws -> Bool {
+        try passed(tree, mergedAs: base)?.job.steps?.contains { $0.name == step && $0.conclusion == "success" } ?? false
+    }
+
+    private func passed(_ tree: String, mergedAs base: String) throws -> (artifact: Artifact, job: Jobs.Job)? {
         let name = "apksim-tree-" + tree
         let kept: Artifacts = try read("actions/artifacts?name=\(name)&per_page=100")
         let merged: [PullRequest] = try read("commits/\(base)/pulls")
@@ -102,12 +118,12 @@ struct GitHub {
             guard run.event == "pull_request", run.path == ".github/workflows/build.yml", run.conclusion == "success",
                   run.head_sha == head, run.repository.id == id, run.head_repository?.id == id else { continue }
             let jobs: Jobs = try read("actions/runs/\(source.id)/jobs?filter=latest&per_page=100")
-            guard jobs.jobs.contains(where: { job in
+            guard let job = jobs.jobs.first(where: { job in
                 guard job.name == "pr", job.conclusion == "success", let start = job.started_at, let end = job.completed_at else { return false }
                 return start <= artifact.created_at && artifact.created_at <= end
             }) else { continue }
             let commit: Commit = try read("git/commits/\(head)")
-            if commit.tree.sha == tree { return artifact }
+            if commit.tree.sha == tree { return (artifact, job) }
         }
         return nil
     }
