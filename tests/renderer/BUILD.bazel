@@ -1,5 +1,15 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Linux's and Windows' outlines of the SF Symbols, on this build's package.
+swift_library(
+    name = "symbol_outlines",
+    package_name = "isomer",
+    testonly = True,
+    srcs = ["//shared/symbol_outlines:srcs"],
+    module_name = "IsomerSymbolOutlines",
+    deps = ["//shared/isomer_swift_ui:beside_own_swift_ui"],
+)
 
 # Exercises the pluggable-renderer contract with a MockRenderer against the
 # core + concrete-renderer sources compiled for the host (see
@@ -11,6 +21,7 @@ swift_binary(
         "APITests.swift",
         "AroundViewsTests.swift",
         "ControlGroupTests.swift",
+        "DividerTests.swift",
         "DragBench.swift",
         "FieldEditorTests.swift",
         "FrameWorkTests.swift",
@@ -25,6 +36,7 @@ swift_binary(
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
+        "SymbolOutlineTests.swift",
         "ToolbarViewsTests.swift",
         "WebPageTests.swift",
         "WireMessages.swift",
@@ -41,6 +53,7 @@ swift_binary(
     testonly = True,
     visibility = ["//tests/web_renderer:__pkg__"],
     deps = [
+        ":symbol_outlines",
         # tree.proto's generated messages, which the reader and the encoder
         # are checked against.
         "//shared/wire/swift:beside_own_swift_ui",

@@ -551,6 +551,8 @@ private func filledBar(_ color: Color) -> RenderNode {
 struct WindowsTabItem {
     let label: String
     let icon: String
+    /// Its SF Symbol's name, "" for none.
+    var symbol = ""
     var badge = ""
 }
 
@@ -562,6 +564,7 @@ struct DrawnTabBar {
     let selected: Int
     let onSelect: (Int) -> Void
 
+    @MainActor
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
@@ -575,6 +578,10 @@ struct DrawnTabBar {
                                 Image(items[i].icon)
                                     .resizable()
                                     .scaledToFit()
+                                    .frame(width: 24, height: 24)
+                            } else if drawsSymbol(items[i].symbol) {
+                                Image(systemName: items[i].symbol)
+                                    .font(.system(size: 21))
                                     .frame(width: 24, height: 24)
                             }
                             Text(items[i].label)

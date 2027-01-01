@@ -439,7 +439,7 @@ private struct _ControlSegment: View {
 extension View {
     /// A button that says it is disabled and does nothing, its label drawn as
     /// it is (`.disabled` dims it).
-    fileprivate func _switchedOff(_ off: Bool) -> some View {
+    func _switchedOff(_ off: Bool) -> some View {
         _ModifiedView(child: self, descend: "off", pure: true) { inner, _ in
             if off {
                 inner.tapAction = {}

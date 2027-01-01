@@ -479,8 +479,10 @@ extension GradientPaint {
         case .angular(let center, let startAngle, let endAngle):
             fields.append("\"kind\":\"angular\"")
             fields.append("\"c\":[\(num(center.x)),\(num(center.y))]")
-            fields.append("\"a0\":\(num(startAngle.radians))")
-            fields.append("\"a1\":\(num(endAngle.radians))")
+            // Keep the original radians. Rounding to four places changes the
+            // length of a full turn and shifts colours throughout the fill.
+            fields.append("\"a0\":\(startAngle.radians)")
+            fields.append("\"a1\":\(endAngle.radians)")
         }
         // A system colour's stop also carries its name ("n", as `fillName`
         // names a fill): hosts with the system's colours draw those (Apple's

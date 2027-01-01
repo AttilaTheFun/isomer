@@ -9,7 +9,7 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_swift//swift:swift.bzl", "swift_library")
-load("//tools/wasm:defs.bzl", "wasm_sdk_bundle")
+load("//tools/wasm:defs.bzl", "site_imports_test", "wasm_sdk_bundle")
 load(":program.bzl", "sdk_bundle_program")
 
 swift_library(
@@ -55,4 +55,33 @@ sh_test(
         ":program",
         "//tools/wasm/wasi_run_browser",
     ],
+)
+
+# SwiftUI for a compiler that can run no plugin (`swiftui_macros = False`),
+# and the scripts a page starts such an app with: no module they import is
+# missing.
+wasm_sdk_bundle(
+    name = "swift_ui_sdk",
+    platform = "//swift_ffi/rules:wasm32-wasip1",
+    swiftui_macros = False,
+    tags = ["manual"],
+    deps = ["//wasm/libraries/swift_ui:isomer"],
+)
+
+sh_test(
+    name = "no_macros_test",
+    size = "small",
+    srcs = ["no_macros_test.sh"],
+    args = ["$(rootpath :swift_ui_sdk)"],
+    data = [":swift_ui_sdk"],
+)
+
+site_imports_test(
+    name = "web_runtime_test",
+    entries = [
+        "app_bridge.js",
+        "hot_host.js",
+        "runtime/boot.js",
+    ],
+    site = "//wasm/libraries/swift_ui:web_runtime",
 )

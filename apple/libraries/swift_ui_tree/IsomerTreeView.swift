@@ -1750,6 +1750,7 @@ struct HostViewBody: View {
                 onChange: { value in
                     if let edit = node.edit { send(edit, value) }
                 })
+                .modifier(HostDatePickerStyle(name: param("style")))
                 .modifier(LabelsHiddenModifier(hidden: param("labelsHidden") == "1"))
                 .disabled(param("disabled") == "1")
         case "search":
@@ -3375,7 +3376,9 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
         // Spacer already absorbs leftover space, and a maxWidth frame would
         // make it compete with siblings for their ideal width (an HStack's
         // Text then wraps despite room; the serializer's grow flag is for
-        // the reimplementation's own layout engine).
+        // the reimplementation's own layout engine). A Divider finds its own
+        // way too, by the stack it is in.
+        let isDivider = node.kind == .divider
         if let x = paramValue("posX").flatMap(Double.init), let y = paramValue("posY").flatMap(Double.init) {
             // `.position`: SwiftUI's own (it claims the proposed area itself).
             view = AnyView(view.position(x: CGFloat(x), y: CGFloat(y)))
@@ -3391,14 +3394,14 @@ struct OwnDecorations: ViewModifier, NodeDecorating {
             // width (an iPhone held sideways lost its chat column's cap).
             if maxW != nil {
                 view = AnyView(view.frame(minWidth: minW, maxWidth: maxW, alignment: frameAlignment))
-            } else if node.expandW || node.growW {
+            } else if node.expandW || node.growW && !isDivider {
                 view = AnyView(view.frame(minWidth: minW, maxWidth: .infinity, alignment: frameAlignment))
             } else if minW != nil {
                 view = AnyView(view.frame(minWidth: minW, alignment: frameAlignment))
             }
             if maxH != nil {
                 view = AnyView(view.frame(minHeight: minH, maxHeight: maxH, alignment: frameAlignment))
-            } else if node.expandH || node.growH {
+            } else if node.expandH || node.growH && !isDivider {
                 view = AnyView(view.frame(minHeight: minH, maxHeight: .infinity, alignment: frameAlignment))
             } else if minH != nil {
                 view = AnyView(view.frame(minHeight: minH, alignment: frameAlignment))
@@ -4682,6 +4685,22 @@ struct HostPickerStyle: ViewModifier {
         case "inline": content.pickerStyle(.inline)
         #if os(iOS)
         case "wheel": content.pickerStyle(.wheel)
+        #endif
+        default: content
+        }
+    }
+}
+
+/// `.datePickerStyle` from the guest (none for the platform's automatic one).
+struct HostDatePickerStyle: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        switch name {
+        case "graphical": content.datePickerStyle(.graphical)
+        case "compact": content.datePickerStyle(.compact)
+        #if os(iOS)
+        case "wheel": content.datePickerStyle(.wheel)
         #endif
         default: content
         }

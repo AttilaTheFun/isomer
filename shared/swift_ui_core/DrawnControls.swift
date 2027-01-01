@@ -258,6 +258,38 @@ struct DrawnSegmented {
     }
 }
 
+/// An inline picker in a Form's row: its label when it shows one, then its
+/// choices, a row each, the chosen one checked.
+struct DrawnInlinePicker: View {
+    let title: String
+    let options: [String]
+    let selectedIndex: Int
+    let tint: Color?
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !title.isEmpty {
+                Text(title).foregroundColor(.primary).frame(minHeight: 22)
+            }
+            ForEach(0 ..< options.count, id: \.self) { index in
+                if index > 0 || !title.isEmpty { Divider().padding(.vertical, 11) }
+                Button(action: { onSelect(index) }) {
+                    HStack(spacing: 8) {
+                        Text(options[index]).foregroundColor(.primary)
+                        Spacer(minLength: 0)
+                        if index == selectedIndex {
+                            Image(systemName: "checkmark").foregroundColor(tint ?? .accentColor)
+                        }
+                    }
+                    .frame(minHeight: 22)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
 /// SwiftUI reserves 31 points of layout height. The capsule and hit areas
 /// start at that row's top and extend a point below it.
 struct SwiftSegments: View, _InternalPrimitiveView {

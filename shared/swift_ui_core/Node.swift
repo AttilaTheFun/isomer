@@ -358,6 +358,7 @@ package final class RenderNode {
 
     /// Axis of the stack that owns this spacer (spacers only stretch along
     /// their stack's axis).
+    /// (A divider's too: it lies across it.)
     var spacerAxis: StackAxis?
 
     /// Structural identity (set for nodes with persistent state of their

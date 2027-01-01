@@ -15,7 +15,7 @@ package import IsomerSwiftUICore
 import SwiftMap
 #endif
 
-package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawing, SymbolMeasuring {
+package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawing, SymbolMeasuring, SymbolOutlining {
     // MARK: - TreeRenderer
 
     /// Self-drawing renderers own the entire surface, so they are app-only —
@@ -776,6 +776,36 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         #endif
     }
 
+    package func symbolOutline(_ name: String) -> SymbolOutline? {
+        (services as? SymbolOutlining)?.symbolOutline(name)
+    }
+
+    /// The host's outline of a symbol, covered on the CPU at the display's
+    /// scale, in one colour: what a filled one is cut out of shows through.
+    package func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool {
+        // A square, in the middle of a frame that isn't one.
+        let fit = min(rect.width, rect.height)
+        guard fit > 0, let outline = symbolOutline(name) else { return false }
+        flushRects()
+        guard let pass else { return true }
+        let scale = max(surface.displayScale, 0.001)
+        let side = min(1024, max(1, Int((fit * scale).rounded())))
+        let key = RasterKey.outline(name, side: side, bold: bold, tint: color)
+        func rasterize() -> RasterTexture? {
+            let rgba = outline.raster(side: side, bold: bold, color: color)
+            guard let made = surface.upload(width: side, height: side, rgba: rgba) else { return nil }
+            keepRaster(made, key: key)
+            return made
+        }
+        guard let texture = cachedRaster(key) ?? rasterize() else { return true }
+        // On whole pixels, as the texts beside it are.
+        let corner = CGPoint(x: rect.midX - fit / 2, y: rect.midY - fit / 2)
+        let origin = transform.textOrigin(corner, scale: scale)
+        let size = CGSize(width: Double(side) / scale, height: Double(side) / scale)
+        pass.drawTextured(vertices: imageVertices(CGRect(origin: origin, size: size)), texture: texture)
+        return true
+    }
+
     #if os(iOS)
     private func coverageInk(_ color: HostColor, opacity: Double = 1) -> SIMD4<Float> {
         SwiftUIControlCalibration.coverageInk(color, opacity: opacity)
@@ -1285,6 +1315,7 @@ private enum RasterKey: Hashable {
     /// A template's tint is part of its key.
     case image(source: String, isRemote: Bool, template: HostColor?)
     case path(Int)
+    case outline(String, side: Int, bold: Bool, tint: HostColor)
     case capsules(width: Int, height: Int, layers: [CapsuleLayer], opacity: Double)
     case symbol(String, size: Double, width: Double, height: Double, tint: HostColor, phase: Int,
                 canvasWidth: Int, opacity: Double)

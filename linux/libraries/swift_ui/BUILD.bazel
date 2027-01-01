@@ -173,6 +173,7 @@ swift_library(
         "//linux/libraries/image_io",
         "//shared/isomer_swift_ui",
         "//shared:map_engine_linux",
+        "//shared/symbol_outlines",
     ],
 )
 

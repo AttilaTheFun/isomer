@@ -2323,6 +2323,9 @@ package final class FlatTreeEncoder {
         case .spacer:
             if node.spacerAxis == .vertical { h = true }
             if node.spacerAxis == .horizontal { w = true }
+        case .divider:
+            // As long as its stack is across: upright in a row.
+            if node.spacerAxis == .horizontal { h = true } else { w = true }
         case .slider:
             w = true
         case .progress(let value):

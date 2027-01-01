@@ -1,6 +1,8 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("//tools/library_evolution:defs.bzl", "LIBRARY_EVOLUTION_COPTS")
 load("//foundation:defs.bzl", "one_configuration")
+load("//swift_ffi/rules:utils.bzl", "ffi_generate")
+load("//tools/wasm:defs.bzl", "web_runtime")
 load("@rules_swift//swift:swift_library_group.bzl", "swift_library_group")
 
 package(default_visibility = ["//visibility:public"])
@@ -294,6 +296,25 @@ exports_files([
     "runtime/split_module.js",
     "runtime/fonts.js",
 ])
+
+# The JavaScript of an app that adds no bindings of its own, for a wasm app
+# built outside Bazel against a `wasm_sdk_bundle` (Shaker's compiler): the
+# bindings alone, and everything its page loads beside them.
+ffi_generate(
+    name = "app_bridge_js",
+    dep = ":isomer",
+    kind = "js",
+    module_name = "SwiftUI",
+    output_name = "app_bridge.js",
+    platform = "//swift_ffi/rules:wasm32-wasip1",
+    tags = ["manual"],
+)
+
+web_runtime(
+    name = "web_runtime",
+    bridge = ":app_bridge_js",
+    tags = ["manual"],
+)
 
 # The page an app runs in when a native app owns it, invisible, and draws it
 # over the session protocol (web-view mode, docs/modes.md): every

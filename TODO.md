@@ -619,8 +619,13 @@ as now):
 
 ## SwiftUI's next gaps (after 0.42's)
 
-- `.datePickerStyle`: every host shows its compact picker; SwiftUI's
-  `.graphical` (the month in place) and `.wheel` are missing.
+- `.datePickerStyle(.wheel)` has wheels on an iPhone's own SwiftUI alone;
+  elsewhere it is the compact picker.
+- `.datePickerStyle(.graphical)` offers a year's months as a grid off Apple's
+  platforms, where iOS has wheels of months and years.
+- `.datePickerStyle(.graphical)` has English names of months and days, and
+  weeks from Sunday, off Apple's platforms: the web's Foundation has no
+  locale data (shared/swift_ui_core/DatePickerStyle.swift).
 - CGFloat and Double don't convert implicitly (SE-0307) on wasm and Android:
   //core_graphics/tests:conversion_check_wasm and _android fail with
   "standard library type 'Double' is missing or broken" under Swift 6.4.2,

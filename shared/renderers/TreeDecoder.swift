@@ -239,6 +239,8 @@ package final class FlatTreeDecoder {
             if n.growW != n.growH {
                 out.spacerAxis = n.growW ? .horizontal : .vertical
             }
+        case .divider:
+            if n.growH, !n.growW { out.spacerAxis = .horizontal }
         case .textfield:
             out.font = Font(size: n.size.map { CGFloat($0) } ?? Font.body.size)
             out.identityPath = n.id

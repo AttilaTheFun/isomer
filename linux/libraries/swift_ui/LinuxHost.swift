@@ -9,6 +9,7 @@
 import Foundation
 import ImageIO
 package import IsomerSwiftUI
+import IsomerSymbolOutlines
 internal import IsomerSwiftUICore
 
 package func withUTF8Pointer(_ string: String, _ body: (UnsafePointer<CChar>?, Int32) -> Void) {
@@ -86,7 +87,9 @@ private enum LongTexts {
     }
 }
 
-struct LinuxHostBridge: HostBridge {
+struct LinuxHostBridge: HostBridge, SymbolOutlining {
+    func symbolOutline(_ name: String) -> SymbolOutline? { SymbolOutlines.named(name) }
+
     // A monospaced text has a face of its own; every family and other design
     // is drawn in the one sans serif, so it is measured in that, too.
     func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] {

@@ -382,6 +382,10 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
     }
+    func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool {
+        guard visible(rect) else { return true }
+        return (base as? ControlRasterDrawing)?.drawSymbolOutline(name, in: rect, bold: bold, color: color) ?? false
+    }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color) }
     }
@@ -543,6 +547,9 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     }
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         base.drawPath(subpaths, closed: closed, fill: fill.map(fade), stroke: stroke.map(fade), lineWidth: lineWidth)
+    }
+    func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool {
+        (base as? ControlRasterDrawing)?.drawSymbolOutline(name, in: rect, bold: bold, color: fade(color)) ?? false
     }
     func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
         (base as? ControlRasterDrawing)?.drawCapsules(in: rect, layers: layers, opacity: opacity * alpha) ?? false
@@ -1604,6 +1611,9 @@ package final class Runtime {
         ctx.usesDrawnSymbols = true
         if let sizes = host as? SymbolMeasuring {
             ctx.symbolSize = { sizes.symbolSize($0, fontSize: $1) }
+        }
+        if let outlines = host as? SymbolOutlining {
+            ctx.outlinesSymbol = { outlines.symbolOutline($0) != nil }
         }
         ctx.inputs = layoutInputsEpoch
         return ctx
@@ -3476,6 +3486,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
                           fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
                           lineWidth: path.lineWidth)
+        } else if let name = node.symbolName, node.symbolIsImage,
+                  (host as? ControlRasterDrawing)?.drawSymbolOutline(
+                      name, in: node.frame, bold: node.font.weight.value >= 600, color: foreground.hostColor) == true {
+            // The host's outline of a symbol the core has none of.
         } else {
             host.drawText(
                 string,
