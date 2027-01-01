@@ -97,10 +97,6 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   each platform's renderer (Shaker's, AttilaTheFun/shaker's
   since 0.47, compiling projects there too). Visual Studio and an
   installed Swift are a stopgap until the hermetic toolchains replace them.
-- **An inline picker is drawn as a menu** by the GPU renderer (Linux,
-  Windows): `pickerStyle(.inline)` lays its choices out as rows on the web
-  and Android since 0.39 (#26), not yet in the self-drawing renderer
-  (the 0.39.1 proof's `controls.inline` on both).
 - **`AttributedString.runs` didn't link on Windows** (Swift 6.3.2's
   Foundation didn't export the descriptor of _FoundationCollections'
   `BigString.Index`, on ARM64 and x64 alike; not yet tried with 6.4.2), so
@@ -280,9 +276,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   colour with an ordinary list (shared/swift_ui_core/Inspector.swift). Where
   it opens, closes and becomes a sheet is the same.
 
-- **An inline `Picker`'s label is shown nowhere.** In a `Form` iOS 27.2 gives
-  the picker a section of its own, its label (with its symbol) the header.
-  Isomer's rows stand in the section the picker is in, without it.
+- **An inline `Picker` outside a `Form`.** In an iPhone's `List` it is a
+  section of its own headed by its label, in a stack a wheel; Isomer shows
+  its rows where it stands, without the label. A label's symbol isn't shown
+  in the heading, which has it in iOS 27.2. On the web in a desktop's width
+  it is as on the Mac, beside a column of radio buttons.
 
 - **An app's own view that may be several, behind a modifier in a stack, is
   one view** (0.89; `_severalViews`, shared/swift_ui_core/AroundViews.swift).

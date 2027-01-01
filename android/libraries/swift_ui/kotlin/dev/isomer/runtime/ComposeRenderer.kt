@@ -3485,9 +3485,19 @@ private fun IsoHostView(n: NodeAttrs, m: Modifier) {
                 return
             }
             // `.pickerStyle(.inline)`: the choices themselves, a row each,
-            // Material's single choice: a radio button and its label.
+            // Material's single choice: a radio button and its label. In a
+            // row the picker's own label comes first. TalkBack hears it once,
+            // as the name of the group, whether it is shown or not.
             if (view == "picker" && pickerStyle == "inline") {
-                Column(m.fillMaxWidth().selectableGroup()) {
+                val heading = if (inRow && p.str("labelsHidden") != "1") p.str("title") else ""
+                val name = if (p.has("a11yLabel")) "" else p.str("title")
+                Column(m.fillMaxWidth().selectableGroup().then(
+                    if (name.isNotEmpty()) Modifier.semantics { contentDescription = name } else Modifier)) {
+                    if (heading.isNotEmpty()) {
+                        Row(Modifier.heightIn(min = 48.dp).clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(heading, style = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface))
+                        }
+                    }
                     labels.forEachIndexed { index, option ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
