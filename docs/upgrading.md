@@ -863,11 +863,14 @@ own changes, and this page gathers them.
   as in SwiftUI, and what is higher than a horizontal one the same. It began at
   the leading edge (or the top). Give it a `.frame(maxWidth: .infinity)` of its
   own, or scroll both ways, if all of it is to be seen.
-- **A stack longer than its room lies over both its ends alike on the web,** as
-  in SwiftUI. It ran over the far end alone, where a card might cut it off.
-- **A `.frame(width:height:)` keeps its size on Android** where there is less
-  room, centred over the edges, and so does an `HStack` of them. It shrank to
-  the room there was.
+- **Frames that need more room than there is lie where SwiftUI has them,** on
+  the web and Android. A `.frame(width:height:)` keeps its size (Android's
+  shrank to the room), and a stack, a padding or a background round some is at
+  least as large as they are. What is too much goes over the edges of the first
+  frame of a size around it, as that frame is aligned: over the far edge for
+  `.leading`, over both alike for the usual `.center`. It was the far one
+  whatever the alignment. So a page with a row of frames a little too wide for
+  a phone moves out by half of that on each side, as it does on the iPhone.
 - **A view with an `.aspectRatio` no longer asks for the height that is left,**
   on the web and Android: its width decides it. And `.fixedSize()` no longer
   grows on its axis. A background behind one may be lower than it was.

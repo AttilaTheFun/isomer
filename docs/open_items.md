@@ -178,8 +178,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 - **A picture much larger than the screen, on Android,** is decoded at a half
   or a quarter of its pixels, to save memory. Without `.resizable()` it is then
   that much smaller than in SwiftUI.
-- **A `VStack` taller than its frame, on Android,** starts at the frame's top
-  and runs over its bottom; SwiftUI centres it, over both.
+- **A `VStack` taller than its frame for a picture of its own size,** on the web
+  and Android, starts at the frame's top and runs over its bottom; SwiftUI
+  centres it, over both. (For the frames in it, it is centred: their sizes are
+  known before the page is laid out. A text's or a picture's is not.)
 - **The web's fastbuild overflows the stack** (the Storybook's: "RangeError: Maximum call stack size exceeded", a
   WebAssembly native stack overflow, in FlatTreeEncoder's flatten); `-c
   opt` builds work and are what ships.
