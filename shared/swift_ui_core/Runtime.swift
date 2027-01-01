@@ -1247,6 +1247,8 @@ package final class Runtime {
     package private(set) var showDocumentMenu = false
     var focusedFieldPath: String?
     var focusedFieldSet: ((String) -> Void)?
+    /// What a drawn field holds since the last frame (FieldEditor.swift).
+    var typed: (path: String, text: String, over: String)?
     private var appliedSelections: [String: Int] = [:]
 
     // Native host-view change handlers, keyed by host-view id.
@@ -2140,6 +2142,7 @@ package final class Runtime {
         sliderRegions = pass.sliderRegions
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
+        typed = nil
         if !fieldEditors.isEmpty {
             fieldEditors = fieldEditors.filter { key, _ in textFieldRegions.contains { $0.path == key } }
         }
