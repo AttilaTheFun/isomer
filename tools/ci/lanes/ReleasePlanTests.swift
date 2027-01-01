@@ -50,11 +50,11 @@ struct ReleasePlanTests {
             // What is given as beside a step's checkout is in another of the run's.
             for path in step.command.matches(of: #/\.\./\.\./[^ )"]+/#) {
                 let whole = URL(fileURLWithPath: step.directory).appendingPathComponent(String(path.0)).standardized.path
-                #expect(whole.hasPrefix("/job/isomer/isomer/.ci/") || plan.checkouts.contains { whole.hasPrefix("/job/isomer/lanes/\($0)/isomer/.ci/") }, "\(whole)")
+                #expect(whole.hasPrefix("/job/isomer/isomer/.ci/") || plan.checkouts.used(by: plan.steps).contains { whole.hasPrefix("/job/isomer/lanes/\($0)/isomer/.ci/") }, "\(whole)")
             }
-            #expect(plan.checkouts.contains { step.directory.contains($0 == "linux" ? plan.checkout : "/lanes/\($0)/isomer") }, "\(step.directory)")
+            #expect(plan.checkouts.used(by: plan.steps).contains { step.directory.contains($0 == "linux" ? plan.checkouts.own : "/lanes/\($0)/isomer") }, "\(step.directory)")
         }
-        #expect(try bash(["-n", "-c", plan.checkoutScript]).status == 0)
+        #expect(try bash(["-n", "-c", plan.checkouts.script(for: plan.steps)]).status == 0)
     }
 
     /// One Bazel a checkout: two lanes' would wait for each other.
@@ -110,8 +110,8 @@ struct ReleasePlanTests {
         #expect(made.status == 0, "\(made.output)")
         var plan = try #require(ReleasePlan(checkout: "\(folder)/job/isomer", temporary: "\(folder)/temp"))
         plan.tests = true
-        #expect(plan.checkouts == ["linux", "apple", "windows", "android", "mac"])
-        let (status, output) = try bash(["-c", plan.checkoutScript], in: plan.checkout)
+        #expect(plan.checkouts.used(by: plan.steps) == ["linux", "apple", "windows", "android", "mac"])
+        let (status, output) = try bash(["-c", plan.checkouts.script(for: plan.steps)], in: plan.checkouts.own)
         #expect(status == 0, "\(output)")
         func file(_ path: String) -> String { (try? String(contentsOfFile: "\(folder)/job/\(path)", encoding: .utf8)) ?? "none" }
         for name in ["apple", "windows", "android", "mac"] {

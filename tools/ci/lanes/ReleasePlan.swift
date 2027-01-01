@@ -6,7 +6,7 @@
 /// output base of its own: two in one checkout wait for each other. macOS
 /// (juicebox) has one too, as its Bazel's settings are other ones; the phones,
 /// the Mac's screen and that Bazel all run in its one boot.
-public struct ReleasePlan: Sendable {
+public struct ReleasePlan: JobPlan {
     /// Every test, here and on Android 13, the iPhone and the Mac.
     public var tests = false
     /// The Storybook pictured on its four platforms.
@@ -26,33 +26,19 @@ public struct ReleasePlan: Sendable {
     /// before this name them: GOLDENS, MARKER).
     public var apksim = false
 
-    /// The job's own checkout, `<folder>/isomer`; the lanes' are beside it, in
-    /// `<folder>/lanes/<name>/isomer`.
-    public var checkout: String
-    public var lanes: String
+    /// The job's own is `linux`.
+    public var checkouts: Checkouts
     /// A folder of the job's for files only Linux sees.
-    public var temporary: String
+    public var temporary: String { checkouts.temporary }
 
-    /// A Bazel module's folder names it: the checkout's is `isomer`.
     public init?(checkout: String, temporary: String) {
-        guard checkout.hasPrefix("/"), checkout.hasSuffix("/isomer") else { return nil }
-        self.checkout = checkout
-        lanes = checkout.dropLast("isomer".count) + "lanes"
-        self.temporary = temporary
+        guard let checkouts = Checkouts(checkout: checkout, temporary: temporary, bazels: [
+            ("linux", 10, 12), ("apple", 6, 8), ("windows", 6, 8), ("android", 4, 4), ("bazel8", 4, 6), ("mac", 6, 8),
+        ]) else { return nil }
+        self.checkouts = checkouts
     }
 
-    /// Of the container's processors, what each checkout's Bazel may use: the
-    /// builds together more than there are, as they seldom all build at once.
-    static let bazels: [(name: String, jobs: Int, gigabytes: Int)] =
-        [("linux", 10, 12), ("apple", 6, 8), ("windows", 6, 8), ("android", 4, 4), ("bazel8", 4, 6), ("mac", 6, 8)]
-
-    /// The checkouts this run needs.
-    public var checkouts: [String] {
-        let used = Set(steps.map(\.directory))
-        return Self.bazels.map(\.name).filter { name in used.contains { $0 == at(name) || $0.hasPrefix(at(name) + "/") } }
-    }
-
-    func at(_ name: String) -> String { name == "linux" ? checkout : "\(lanes)/\(name)/isomer" }
+    func at(_ name: String) -> String { checkouts.at(name) }
 
     /// A file of `name`'s checkout, for macOS: it sees the folder a command is
     /// run in, and what is relative to it, not the container's own paths.
@@ -126,19 +112,8 @@ public struct ReleasePlan: Sendable {
             environment: ["ISOMER_PLATFORMS": "windows"], "tools/ci/container_build.sh"))
 
         // --- The oldest Bazel isomer supports.
-        add(bazel8, Step("The Storybooks with Bazel 8.5.0", lane: "Bazel 8.5.0", in: at("bazel8"), minutes: 60,
-            environment: ["USE_BAZEL_VERSION": "8.5.0"],
-            """
-            ISOMER_PLATFORMS="web linux android" \(build) \
-            //isomer/web/storybook_web_application:storybook_web_application \
-            //isomer/linux/storybook_linux_application:storybook_linux_application \
-            //isomer/android/storybook_android_application:storybook_android_application_apk
-            ISOMER_PLATFORMS=apple \(build) --ios_multi_cpus=sim_arm64 \
-            //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
-            //isomer/apple/storybook_isomer_ios_application \
-            //isomer/apple/storybook_macos_application:storybook_macos_application
-            for module in . examples; do (cd "$module" && bazel shutdown); done
-            """))
+        add(bazel8, checkouts.oldestBazel(in: "bazel8"))
+
 
         // --- The web's pictures: several Chromes, no Bazel.
         add(proof, Step("The web pictured, in Chrome", lane: "The web's pictures", after: ["The proof's web app"], in: linux, minutes: 25,
@@ -226,41 +201,5 @@ public struct ReleasePlan: Sendable {
             "bazel run --noshow_progress //tools/proof/pictures -- drawn "
                 + ["ios", "macos", "android", "web"].map { "\(linux)/\(parts)/proof-part-\($0)" }.joined(separator: " ")))
         return steps
-    }
-
-    /// Makes the checkouts from the job's own, its stamped files and Bazel's
-    /// settings too, and leaves what each lane's Bazel may use in them.
-    public var checkoutScript: String {
-        var lines = ["""
-            set -euo pipefail
-            head="$(git rev-parse HEAD)"
-            git diff --binary HEAD > "\(temporary)/stamped.patch"
-            limits() { printf 'build --jobs=%s --local_resources=cpu=%s --local_resources=memory=%s\\n' "$1" "$1" "$2"; }
-            """]
-        for name in checkouts where name != "linux" {
-            lines.append("""
-                mkdir -p "\(lanes)/\(name)"
-                git clone --quiet --local --no-checkout . "\(at(name))"
-                git -C "\(at(name))" remote set-url origin "$(git remote get-url origin)"
-                git -C "\(at(name))" fetch --quiet --no-tags "$PWD" '+refs/remotes/origin/*:refs/remotes/origin/*'
-                git -C "\(at(name))" checkout --quiet --detach "$head"
-                [ ! -s "\(temporary)/stamped.patch" ] || git -C "\(at(name))" apply --binary "\(temporary)/stamped.patch"
-                """)
-            if name == "mac" {
-                // Xcode's own toolchain there, not rules_applecross's. No import: juicebox's macOS has none of the runner's
-                // paths, and .bazelrc's try-import passes over the rest of a file from an import it can't read, without a
-                // word. Left out: Nimbus' downloader config, whose placeholders only Linux's builds ask for.
-                lines.append("""
-                    printf 'common --%s\\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 \
-                    | tee "\(at(name))/.bazelrc.user" > "\(at(name))/examples/.bazelrc.user"
-                    """)
-            } else {
-                lines.append("for module in . examples; do cp \"$module/.bazelrc.user\" \"\(at(name))/$module/.bazelrc.user\"; done")
-            }
-        }
-        for (name, jobs, gigabytes) in Self.bazels where checkouts.contains(name) {
-            lines.append("for module in . examples; do limits \(jobs) \(gigabytes * 1000) >> \"\(at(name))/$module/.bazelrc.user\"; done")
-        }
-        return lines.joined(separator: "\n") + "\n"
     }
 }

@@ -28,7 +28,8 @@ import StorybookPictures
 
 let listPath = "tools/android/apksim_storybook/expected-changes.txt"
 let storybookPath = "examples/isomer/storybook"
-/// The `pr` job's step (.github/workflows/build.yml).
+/// In the name of the `pr` job's step that has passed when they have
+/// (.github/workflows/build.yml; its lanes are tools/ci/lanes').
 let bazel8Step = "The Storybooks with Bazel 8.5.0"
 
 /// A program's output, as it is; its errors go where this one's do.
