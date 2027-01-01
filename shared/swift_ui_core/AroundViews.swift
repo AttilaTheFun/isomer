@@ -175,7 +175,12 @@ func _severalViews(_ view: any View, _ ctx: BuildContext, whole: Bool = false) -
     // several views. One that may be one view (an `if`) is built as one, and
     // kept: a view that reads its state is then built again alone.
     if kind.isComposite, _bodyIsSeveral(type(of: view)) {
+        // The body reads state but has no node of its own to build again:
+        // what it reads counts for the view around it. With none, a write
+        // builds the whole frame.
+        let build = beginCompositeBuild(ctx: ctx)
         let body = _trackingObservation(at: ctx.path) { _connectedBody(of: view, ctx: ctx) }
+        abandonCompositeBuild(build)
         let place = typeName(view)
         guard let nested = _severalViews(body, ctx.descend(place), whole: whole) else { return nil }
         var out = _SeveralViews()
