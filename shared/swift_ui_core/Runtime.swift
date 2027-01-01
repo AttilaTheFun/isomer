@@ -1258,6 +1258,8 @@ package final class Runtime {
     var focusTold: (path: String, set: ((Bool) -> Void)?)?
     var focusWished: [String: Bool] = [:]
     var focusedFieldSet: ((String) -> Void)?
+    /// What a drawn field holds since the last frame (FieldEditor.swift).
+    var typed: (path: String, text: String, over: String)?
     private var appliedSelections: [String: Int] = [:]
 
     // Native host-view change handlers, keyed by host-view id.
@@ -2155,6 +2157,7 @@ package final class Runtime {
         sliderRegions = pass.sliderRegions
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
+        typed = nil
         focusStops = pass.focusStops
         if !fieldEditors.isEmpty {
             fieldEditors = fieldEditors.filter { key, _ in textFieldRegions.contains { $0.path == key } }

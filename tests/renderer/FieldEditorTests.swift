@@ -3,6 +3,7 @@
 // the keys, the mouse and the clipboard edit the binding's own text, however
 // long it is.
 
+import Combine
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
 
@@ -410,5 +411,71 @@ func checkFieldEditor(_ mock: MockRenderer) {
     runtime.pointerEvent(kind: 1, x: 20, y: 20)
     expect(!draw().contains("own") && !runtime.fieldKey("left", shift: false, control: false),
            "a host with its own text field shows the text itself")
+    runtime.textInputEnded()
+}
+
+private final class Draft: ObservableObject {
+    @Published var text = "12"
+    /// Takes digits alone.
+    var digits = false
+}
+
+/// A field whose binding gives the text the view was built with.
+private struct DraftField: View {
+    @ObservedObject var draft: Draft
+    var body: some View {
+        let text = draft.text
+        TextField("Width", text: Binding(get: { text }, set: { if !draft.digits || $0.allSatisfy(\.isNumber) { draft.text = $0 } }))
+    }
+}
+
+/// Keys that come faster than frames: none is lost, and none of the app's
+/// answers.
+@MainActor
+func checkKeysBetweenFrames(_ mock: MockRenderer) {
+    let runtime = Runtime.shared, host = StubHost(), draft = Draft()
+    host.showsTextInput = false
+    runtime.installRootView { DraftField(draft: draft) }
+    runtime.start(host: host, width: 116, height: 40)
+    func draw() {
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        runtime.drawTree(root: mock.lastTree!)
+    }
+    draw()
+    runtime.pointerEvent(kind: 4, x: 50, y: 20)
+    runtime.pointerEvent(kind: 1, x: 50, y: 20)
+    draw()
+    runtime.fieldKey("a", shift: false, control: true)
+    for digit in ["1", "6", "0"] { runtime.insertText(digit) }
+    expect(draft.text == "160", "three digits before a frame: \(draft.text)")
+    runtime.fieldKey("backspace", shift: false, control: false)
+    runtime.insertText("5")
+    expect(draft.text == "165", "and a correction: \(draft.text)")
+    draw()
+    runtime.fieldKey("left", shift: false, control: false)
+    runtime.insertText("7")
+    draw()
+    expect(draft.text == "1675", "where the caret was moved: \(draft.text)")
+    draft.digits = true
+    runtime.insertText("x")
+    draw()
+    expect(draft.text == "1675", "what the app refuses: \(draft.text)")
+    runtime.fieldKey("end", shift: false, control: false)
+    runtime.insertText("8")
+    draw()
+    expect(draft.text == "16758", "is gone at the next frame: \(draft.text)")
+    // A shortcut, a letter and a key that deletes, all in one frame.
+    draft.digits = false
+    runtime.fieldKey("a", shift: false, control: true)
+    runtime.fieldKey("x", shift: false, control: true)
+    for letter in ["a", "b", "c"] { runtime.insertText(letter) }
+    runtime.fieldKey("home", shift: false, control: false)
+    runtime.fieldKey("delete", shift: false, control: false)
+    runtime.insertText("d")
+    expect(draft.text == "dbc", "a whole line of work before a frame: \(draft.text)")
+    runtime.fieldKey("z", shift: false, control: true)
+    draw()
+    expect(draft.text != "dbc", "and taken back: \(draft.text)")
     runtime.textInputEnded()
 }

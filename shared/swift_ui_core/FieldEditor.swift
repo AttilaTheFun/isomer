@@ -400,11 +400,24 @@ extension Runtime {
         return true
     }
 
+    /// The text a field holds: the app's, or what was typed since the last
+    /// frame where its binding still gives the text from before it. It may
+    /// give the one the view was built with, and two keys can come before the
+    /// next one is.
+    private func held(_ field: TextFieldRegion) -> String {
+        let text = field.get()
+        if let typed, typed.path == field.path, typed.over.utf8.elementsEqual(text.utf8) { return typed.text }
+        return text
+    }
+
     private func edit(_ field: TextFieldRegion, _ change: (FieldEditor, String) -> String) {
-        let editor = fieldEditor(field.path), text = field.get()
+        let editor = fieldEditor(field.path), text = held(field)
         if let document = field.document?.selection { editor.select(document) }
         let result = change(editor, text)
-        if !result.utf8.elementsEqual(text.utf8) { textChanged(result) }
+        if !result.utf8.elementsEqual(text.utf8) {
+            typed = (field.path, result, over: field.get())
+            textChanged(result)
+        }
         reportSelection(field)
         setNeedsRender()
     }
@@ -424,7 +437,7 @@ extension Runtime {
         guard editsFields, let host,
               let field = textFieldRegions.last(where: { $0.hittable && $0.rect.contains(point) }), field.document == nil else { return false }
         focusTextField(field)
-        let editor = fieldEditor(field.path), text = field.get()
+        let editor = fieldEditor(field.path), text = held(field)
         let index = editor.index(at: point, in: text, host: host)
         let now = host.now()
         if let last = lastFieldPress, last.path == field.path, last.index == index, now - last.time < 0.4, !field.secure {
@@ -443,7 +456,7 @@ extension Runtime {
     func dragField(to point: CGPoint) {
         guard let host, let drag = fieldDrag, let field = textFieldRegions.last(where: { $0.path == drag.path }) else { return }
         let editor = fieldEditor(field.path)
-        let index = editor.index(at: point, in: field.get(), host: host)
+        let index = editor.index(at: point, in: held(field), host: host)
         guard index != editor.head else { return }
         editor.select(min(drag.anchor, index)..<max(drag.anchor, index), headFirst: index < drag.anchor)
         reportSelection(field)
