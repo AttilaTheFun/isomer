@@ -380,7 +380,7 @@ extension ControlGroup: _PrimitiveView {
         // An older host still draws the row for groups with menus. Its
         // native group only knows how to route taps, not menu choices.
         return buildNode(view: row._hostRole(
-            plain ? "controlgroup" : "controlgroupmenu", ("cgItems", encodeRowActions(faces)),
+            plain ? "controlgroup" : "controlgroupmenu", ("cgItems", encodeRowActions(faces, keepSystemTint: true)),
             ("cgOn", segments.map { $0.isOn.map { $0 ? "1" : "0" } ?? "" }.joined(separator: "\n")),
             ("cgOff", allOff ? "1" : "")), ctx: &sub)
     }

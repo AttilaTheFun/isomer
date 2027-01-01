@@ -1802,7 +1802,7 @@ package final class FlatTreeEncoder {
             let id = "\(handle()).ctx"
             let items = node.contextMenuItems
             register(id, { raw in if let i = Int(raw), items.indices.contains(i) { items[i].action() } })
-            out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items, inMenu: true))]
+            out.params = (out.params ?? []) + [("ctxmenu", id), ("ctxitems", encodeRowActions(items, keepSystemTint: true))]
             if let layout = node.contextMenuLayout { out.params?.append(("ctxlayout", MenuContents.encoded(layout))) }
         }
         if !node.swipeItems.isEmpty {
@@ -2591,11 +2591,11 @@ package func wireColor(_ text: String) -> Color? {
 
 /// Row actions as a param: per item its index (the event's value), title,
 /// symbol, "d" when destructive and its tint ("#rrggbbaa", or empty), then
-/// optionally disabled, subtitle and (in menus) the tint's system name. The fields are
-/// record-separated and the items unit-separated.
-func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil, inMenu: Bool = false) -> String {
+/// optionally disabled, subtitle and the tint's system name for menus and
+/// groups. Fields are record-separated and items unit-separated.
+func encodeRowActions(_ items: [RowActionItem], indices: [Int]? = nil, keepSystemTint: Bool = false) -> String {
     zip(indices ?? Array(items.indices), items).map { index, item in
-        let name = inMenu ? item.tint.flatMap(systemColorName) : nil
+        let name = keepSystemTint ? item.tint.flatMap(systemColorName) : nil
         var fields = [String(index), item.title, item.symbol ?? "", item.destructive ? "d" : "",
                       item.tint.map(wireHexColor) ?? ""]
         if item.disabled || item.subtitle != nil || name != nil { fields.append(item.disabled ? "1" : "") }
