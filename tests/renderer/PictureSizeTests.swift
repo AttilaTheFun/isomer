@@ -461,7 +461,7 @@ private func checkCircleClips(_ mock: MockRenderer) {
 
     var shadows: [(CGRect, Double)] = []
     host.onCast = { shadows.append(($0, $1)) }
-    for name in ["wide", "capsule"] {
+    for name in ["wide", "capsule", "tap first, wide", "tap last, wide", "tap first, capsule", "tap last, capsule"] {
         runtime.installRootView { Clipped(name: name).shadow(radius: 3) }
         runtime.start(host: host, width: 160, height: 120)
         let source = mock.lastTree!
@@ -469,10 +469,31 @@ private func checkCircleClips(_ mock: MockRenderer) {
         for view in [source, decoder.decode(bytes: bytes)] {
             shadows = []
             _ = draw(view, "shadow of " + name)
-            let x = name == "wide" ? 48 : 30
+            let x = name.hasSuffix("wide") ? 48 : 30
             let silhouette = CGRect(x: x, y: 28, width: 160 - 2 * x, height: 64)
             expect(shadows.count == 1 && shadows[0].0 == silhouette && shadows[0].1 == 32,
                    "the \(name) shadow follows the clip, got \(shadows)")
+        }
+    }
+
+    // A disabled tap has no handler on the wire. A capsule painted
+    // behind a circle, on the other hand, should still cast a full shadow.
+    let disk = Clipped(name: "tap last, wide")
+    for (label, sample, width) in [
+        ("disabled", AnyView(disk.disabled(true)), 64),
+        ("multiple", AnyView(disk.onLongPressGesture {}), 64),
+        ("background", AnyView(disk.background(Capsule().fill(Color.red))), 100),
+    ] {
+        runtime.installRootView { sample.shadow(radius: 3) }
+        runtime.start(host: host, width: 160, height: 120)
+        let source = mock.lastTree!
+        let bytes = FlatTreeEncoder().encode(root: source)
+        for view in [source, decoder.decode(bytes: bytes)] {
+            shadows = []
+            runtime.drawTree(root: view)
+            let wanted = CGRect(x: (160 - width) / 2, y: 28, width: width, height: 64)
+            expect(shadows.count == 1 && shadows[0].0 == wanted && shadows[0].1 == 32,
+                   "\(label) should cast a shadow at \(wanted), got \(shadows)")
         }
     }
     host.onCast = nil

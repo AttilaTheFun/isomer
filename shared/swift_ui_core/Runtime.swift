@@ -3249,6 +3249,22 @@ private extension RenderNode {
         let d = min(frame.width, frame.height)
         return CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d)
     }
+
+    /// Clips can sit inside the box of a tap or a plain button. Such
+    /// boxes draw nothing, even when a disabled tap has no action on
+    /// the wire. Stop at the first clip or a box that changes the image.
+    var shadowFrame: CGRect {
+        guard cornerRadius > 0, var front = children.first else { return frame }
+        while !front.clipsContent {
+            guard case .box = front.kind, front.children.count == 1,
+                  front.frame == frame, front.background.isEmpty,
+                  front.overlay.isEmpty, front.mask.isEmpty, front.shadow == nil,
+                  front.cornerRadius == 0, front.rotation == 0, front.scaleEffect == 1
+            else { return frame }
+            front = front.children[0]
+        }
+        return front.circleClipFrame ?? frame
+    }
 }
 
 
@@ -3371,7 +3387,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             host.pushTransform(m.a, m.b, m.c, m.d, m.e, m.f)
         }
         if let shadow = node.shadow {
-            let silhouette = node.children.first?.circleClipFrame ?? node.frame
+            let silhouette = node.shadowFrame
             host.drawShadow(
                 silhouette,
                 // Clamp the fully-rounded sentinel (circle/capsule
