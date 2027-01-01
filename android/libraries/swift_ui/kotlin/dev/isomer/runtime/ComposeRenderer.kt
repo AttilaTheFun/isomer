@@ -1092,7 +1092,7 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         // line of text is. One without text stands on it.
         val line = when (j.params.str("alignBaseline")) { "first" -> FirstBaseline; "last" -> LastBaseline; else -> null }
         val depths = line?.let { guide ->
-            placeables.map { pl -> pl?.let { p -> p[guide].takeIf { it != AlignmentLine.Unspecified } ?: p.height } ?: 0 }
+            placeables.map { pl -> pl?.let { p -> p[guide].takeIf { it > -NO_LINE / 2 && it < NO_LINE / 2 } ?: p.height } ?: 0 }
         }
         val above = depths?.maxOrNull() ?: 0
         val content = if (depths == null) placeables.maxOfOrNull { it?.height ?: 0 } ?: 0
@@ -2000,6 +2000,9 @@ private fun IsoFitsBox(n: UNode, m: Modifier, axes: String, bw: Boolean, bh: Boo
     }
 }
 
+/** Further down than any line of text. */
+private const val NO_LINE = 1_000_000_000
+
 /** A decoration layer inside its box: fills it when greedy (a backdrop, a
  *  stroked border), else sits at its `layerAlign` ("h,v" of start/center/end). */
 @Composable
@@ -2049,8 +2052,18 @@ private fun BoxScope.IsoLayer(c: UNode, bw: Boolean, bh: Boolean) {
         }
         return
     }
-    Box(Modifier.matchParentSize(), contentAlignment = alignment) {
-        CompositionLocalProvider(LocalOverflowAlignment provides alignment) { IsoNode(c, m, bw, bh) }
+    // Its words are no line of text of the box's (a badge over a title): a
+    // layout has the lines of all in it, the first over the last, and these
+    // are never either.
+    Layout(
+        content = { CompositionLocalProvider(LocalOverflowAlignment provides alignment) { IsoNode(c, m, bw, bh) } },
+        modifier = Modifier.matchParentSize(),
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val size = IntSize(constraints.minWidth, constraints.minHeight)
+        layout(size.width, size.height, mapOf(FirstBaseline to NO_LINE, LastBaseline to -NO_LINE)) {
+            for (p in placeables) p.place(alignment.align(IntSize(p.width, p.height), size, layoutDirection))
+        }
     }
 }
 
