@@ -27,7 +27,11 @@ private struct Answers {
     var headTree = tree
 
     func artifact(earlier: [[String: Any]] = []) throws -> Artifact? {
-        try GitHub(id: 1) { path in
+        try gitHub(earlier: earlier).pictures(of: tree, mergedAs: base)
+    }
+
+    func gitHub(earlier: [[String: Any]] = []) -> GitHub {
+        GitHub(id: 1) { path in
             let answer: Any
             switch path {
             case "actions/artifacts?name=apksim-tree-\(tree)&per_page=100": answer = ["artifacts": earlier + [artifact]]
@@ -38,7 +42,7 @@ private struct Answers {
             default: throw Refusal("not asked for: " + path)
             }
             return try JSONSerialization.data(withJSONObject: answer)
-        }.pictures(of: tree, mergedAs: base)
+        }
     }
 }
 
@@ -50,6 +54,24 @@ private struct Answers {
         old["id"] = 4
         old["expired"] = true
         #expect(try Answers().artifact(earlier: [old])?.id == 5)
+    }
+
+    /// A release runs its Bazel 8 step again unless this tree's passed it.
+    @Test func aStepIsPassedOnlyIfThisTreesRunPassedIt() throws {
+        func passed(_ steps: Any?, _ change: (inout Answers) -> Void = { _ in }) throws -> Bool {
+            var answers = Answers()
+            answers.job["steps"] = steps
+            change(&answers)
+            return try answers.gitHub().passed(step: "Bazel 8", tree: tree, mergedAs: base)
+        }
+        let steps = [["name": "Before", "conclusion": "success"], ["name": "Bazel 8", "conclusion": "success"]]
+        #expect(try passed(steps))
+        #expect(try !passed(nil))
+        #expect(try !passed([steps[0]]))
+        #expect(try !passed([["name": "Bazel 8", "conclusion": "skipped"]]))
+        #expect(try !passed([["name": "Bazel 8", "conclusion": NSNull()]]))
+        #expect(try !passed(steps) { $0.headTree = base })
+        #expect(try !passed(steps) { $0.run["conclusion"] = "failure" })
     }
 
     fileprivate static let refused: [(String, @Sendable (inout Answers) -> Void)] = [

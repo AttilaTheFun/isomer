@@ -16,6 +16,7 @@ swift_library(
     name = "parity",
     srcs = [
         "Known.swift",
+        "Parts.swift",
         "Pixels.swift",
     ],
     copts = [
@@ -25,6 +26,7 @@ swift_library(
     module_name = "IPhoneParity",
     package_name = "isomer",
     target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//tools/proof/pictures:__pkg__"],
     deps = ["//swift_map/shared/stb_decode"],
 )
 

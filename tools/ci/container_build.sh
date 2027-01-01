@@ -34,6 +34,11 @@
 #                                     # (the owner, 2026-11-08: headless tests
 #                                     # before a merge, builds after one)
 #   tools/ci/container_build.sh headful  # the tests that draw (web, linux)
+#   tools/ci/container_build.sh apps  # only the apps tested elsewhere (apple,
+#                                     # android), into .ci/platforms: what
+#                                     # the release's other lanes wait for
+#   tools/ci/container_build.sh tests # the default without those apps: with
+#                                     # apps, in either order, the whole of it
 #   tools/ci/container_build.sh mac   # on a Mac: the tests that need macOS,
 #                                     # isomer's own and the examples'
 #   tools/ci/container_build.sh package <dir> <bazel build args>…
@@ -131,6 +136,7 @@ add_probes() { local app; for app in "$@"; do apps+=("$probe:selection_probe_$ap
 
 mode=build
 out=""
+collect=1
 if [ "${1:-}" = package ]; then
     [ $# -ge 3 ] || { echo "usage: tools/ci/container_build.sh package <dir> <bazel build args…>" >&2; exit 1; }
     mkdir -p "$2"
@@ -143,9 +149,18 @@ if [ "${1:-}" = package ]; then
     chmod 775 "$out"
     mode=package
     shift 2
-elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
+elif [ "$*" = apps ]; then
+    mode=apps
+    if ! has apple && ! has android; then
+        echo "container_build.sh: apps are the iPhone's, the Mac's and Android's: ISOMER_PLATFORMS names none of them" >&2; exit 2
+    fi
+    set --
+    # Android's are built one by one as they are copied, below.
+    ! has apple || set -- --ios_multi_cpus=sim_arm64 //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
+        //isomer/apple/webview_ios_application //isomer/apple/storybook_macos_application
+elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ] || [ "$*" = tests ]; then
     mode=checks
-    [ $# -eq 0 ] || mode="$*"
+    case "$*" in "") ;; tests) collect=0 ;; *) mode="$*" ;; esac
     if [ "$mode" = headful ] && ! has web && ! has linux; then
         echo "container_build.sh: headful runs the web and Linux tests: ISOMER_PLATFORMS names neither" >&2; exit 2
     fi
@@ -199,14 +214,18 @@ fi
 # The build in the examples' module, then (the checks) the tests in
 # isomer's and the examples', or (package) the packages copied out.
 steps='
-root=$1 mode=$2 out=$3 platforms=$4; shift 4
+root=$1 mode=$2 out=$3 platforms=$4 collect=$5; shift 5
 has() { [[ $platforms == *" $1 "* ]]; }
 cd "$root/examples"
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"
 log_of() { [ -z "$logs" ] || printf -- "--execution_log_compact_file=%s/%s.zst" "$logs" "$1"; }
-built=0
+# The first part that fails ends the run: what comes after it would cost
+# minutes and change nothing.
+ran() { [ "$1" -eq 0 ] || { echo "container_build.sh: ended at the first part that failed" >&2; exit "$1"; }; }
+# And a test that fails, the tests beside it.
+bazel() { if [ "$1" = test ]; then shift; command bazel test --notest_keep_going "$@"; else command bazel "$@"; fi; }
 targets=0
 for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 # package: what ships. Its Android apps (the android_binary targets among
@@ -237,15 +256,15 @@ fi
 union() { echo "$*" | sed "s/ / + /g"; }
 if [ $targets -eq 1 ] && [ -n "$apks" ]; then
     if [ -n "$others" ]; then
-        bazel build --keep_going $(log_of build) "${options[@]}" $others
-        built=$?
+        bazel build $(log_of build) "${options[@]}" $others
+        ran $?
     fi
-    bazel build --keep_going $(log_of build-android-release) "${options[@]}" "${release[@]}" $apks || built=1
+    bazel build $(log_of build-android-release) "${options[@]}" "${release[@]}" $apks || ran 1
 elif [ $targets -eq 1 ]; then
-    bazel build --keep_going $(log_of build) "$@"
-    built=$?
+    bazel build $(log_of build) "$@"
+    ran $?
 fi
-if [ $targets -eq 1 ]; then
+if [ $targets -eq 1 ] && [ "$mode" != apps ]; then
     # The in-app SwiftProtobuf flag records the configuration it was reached
     # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
     # native options as objects of their own): the Mac Storybook, and an app
@@ -257,42 +276,41 @@ if [ $targets -eq 1 ]; then
     # into the execroot (a cycle, on a Mac, in the first release run of it).
     if has apple; then
         rm -f bazel-*
-        if [ $built -eq 0 ] && [[ $mode == pr || $mode == checks ]]; then
+        if [[ $mode == pr || $mode == checks ]]; then
             # The tests of the examples that open the built Apple apps.
             apple_tests="$(swift "$root/tools/ci/check_example_tests.swift" --at apple)" && [ -n "$apple_tests" ] &&
-                bazel test --experimental_convenience_symlinks=ignore --test_output=errors "${options[@]}" $apple_tests || built=1
+                bazel test --experimental_convenience_symlinks=ignore --test_output=errors "${options[@]}" $apple_tests || ran 1
             bazel test "${options[@]}" @isomer//tools/ci/apple_modules:tests &&
                 bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples \
-                    --experimental_convenience_symlinks=ignore "${options[@]}" || built=1
+                    --experimental_convenience_symlinks=ignore "${options[@]}" || ran 1
             # The driver adds a second path to SwiftProtobuf. Check the same
             # iOS binary in its headful configuration, with the same download regex.
             driver_options=("${options[@]}" --@isomer//drive:headful --experimental_convenience_symlinks=ignore)
-            bazel build "${driver_options[@]}" //isomer/apple/storybook_ios_application:storybook_ios_sim_application || built=1
-            bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples "${driver_options[@]}" || built=1
+            bazel build "${driver_options[@]}" //isomer/apple/storybook_ios_application:storybook_ios_sim_application || ran 1
+            bazel run "${options[@]}" @isomer//tools/ci/apple_modules:check -- --examples "${driver_options[@]}" || ran 1
             # This standalone Swift library has no app transition. On Linux
             # the default target platform would exclude the Apple SDK.
             bazel build --experimental_convenience_symlinks=ignore \
                 --platforms=@apple_support//platforms:macos_arm64 \
-                //isomer/apple/storybook_host:host_import_check || built=1
+                //isomer/apple/storybook_host:host_import_check || ran 1
         fi
         bazel build --nobuild --experimental_convenience_symlinks=ignore --features=swift.emit_symbol_graph \
             --@isomer//:swift_protobuf_in_app_configuration \
             //isomer/apple/storybook_macos_application:storybook_macos_application \
-            //isomer/apple/example_full_wasm_macos_application || built=1
+            //isomer/apple/example_full_wasm_macos_application || ran 1
         # Optimized, as an app ships: the compiler reads the bodies of the
         # modules beneath only then, and can crash there. The Storybooks and
         # the app of IsomerView cover the modules an app links.
         if [[ $mode == pr || $mode == checks || $mode == all ]]; then
-            bazel build -c opt --keep_going --ios_multi_cpus=sim_arm64 --experimental_convenience_symlinks=ignore \
+            bazel build -c opt --ios_multi_cpus=sim_arm64 --experimental_convenience_symlinks=ignore \
                 //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
                 //isomer/apple/storybook_isomer_ios_application \
                 //isomer/apple/storybook_macos_application:storybook_macos_application \
-                //isomer/apple/example_partial_compiled_ios_application || built=1
+                //isomer/apple/example_partial_compiled_ios_application || ran 1
         fi
     fi
 fi
 if [ "$mode" = package ]; then
-    [ $built -eq 0 ] || exit $built
     exec_root="$(bazel info "${options[@]}" execution_root)" || exit
     files=""
     if [ -n "$apks" ]; then
@@ -310,13 +328,14 @@ if [ "$mode" = package ]; then
     ls -l "$out"
     exit 0
 fi
-[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || [ "$mode" = headful ] || exit $built
+[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || [ "$mode" = headful ] || [ "$mode" = apps ] || exit 0
 start=$SECONDS
-results=()
+# apps: straight to the apps tested elsewhere, at the end.
+if [ "$mode" != apps ]; then
 # The committed version, the same in every place it is written, and the next
 # release one (AGENTS.md, Versions).
 swift "$root/tools/ci/bump_version.swift" --check
-results+=($?)
+ran $?
 # The benchmarks runner (//tools/bench in benchmarks/, a module of its own),
 # built so a change to it is compiled before it merges: no job
 # runs it. Its Bazel server is shut down after,
@@ -337,10 +356,10 @@ if [ "$mode" != headful ]; then
                     //tap_counter/isomer:tap_counter_metal_renderer_ios //contacts/isomer:contacts_ios)
     fi
     (cd "$root/benchmarks" && bazel build --experimental_convenience_symlinks=ignore //tools/bench; status=$?
-     [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device --keep_going \
+     [ ${#bench_apps[@]} -eq 0 ] || bazel build -c opt --config=ci_device \
          --experimental_convenience_symlinks=ignore "${bench_apps[@]}" || status=1
      bazel shutdown; exit $status)
-    results+=($?)
+    ran $?
 fi
 # The mode setting (--@isomer//:mode, docs/modes.md) picks each platform
 # app of an isomer_application: each mode built above by its own name, the
@@ -367,7 +386,7 @@ if [ "$mode" != headful ]; then
         done
     done
 fi
-results+=($built $picked)
+ran "$picked"
 # all: the tests built, not run.
 # What the examples run is kept, for the check that no test is forgotten.
 example_tests=()
@@ -398,20 +417,19 @@ fi
 # Linux Storybook under Xvfb, the same tests again.
 if [ "$mode" = headful ]; then
     bazel test --test_output=errors //isomer/tests/platforms:storybook_web_test
-    drawn=$?
+    ran $?
     bazel test --@isomer//drive:headful $(log_of headful) --test_output=errors //isomer/remote:headful_web_test \
         //isomer/headless/storybook_headless_application:storybook_headful_web_test \
         //isomer/headless/storybook_headless_application:storybook_headful_linux_test
-    headful=$?
+    ran $?
     echo "container_build.sh: the tests took $((SECONDS - start)) s"
-    for result in $built $drawn $headful; do [ "$result" -ne 0 ] && exit "$result"; done
     exit 0
 fi
 # Windows on Arm, built on Linux (only with the Microsoft sysroot).
 windows=(--config=windows_tests_on_linux --platforms=@isomer//tools/platforms:windows_arm64)
 if has windows; then
     bazel build "${windows[@]}" //isomer/windows/storybook_windows_application
-    results+=($?)
+    ran $?
     # The plain app, kept now: the headful build below writes the same
     # path (a flag given on the command line leaves Bazel output folders as
     # they are), and the platform tests want the app with no driver in it.
@@ -433,23 +451,23 @@ if has windows; then
     for f in storybook_windows_application.exe storybook_windows_application.exe.runfiles_manifest; do
         [ -e "$windows_plain/$f" ] || { echo "container_build.sh: no $f staged from the plain Windows build" >&2; windows_staged=1; }
     done
-    results+=($windows_staged)
+    ran "$windows_staged"
     # The third-party notices are among the files that go with the app.
     if ! grep -q "/shared/notices/IsomerThirdPartyNotices.txt" "$windows_plain/storybook_windows_application.exe.runfiles_manifest"; then
         echo "container_build.sh: the Windows app has no IsomerThirdPartyNotices.txt among its files (docs/third_party_notices.md)" >&2
-        results+=(1)
+        ran 1
     fi
     # And the Windows Storybook with its driver built in (its headful
     # build), with the Storybook tests built for Windows to drive it there.
     bazel build "${windows[@]}" --@isomer//drive:headful //isomer/windows/storybook_windows_application \
         //isomer/headless/storybook_headless_application:storybook_headful_windows_test
-    results+=($?)
+    ran $?
     # The WasmKit host runtime for Windows: an app may host reactors there;
     # mixed mode over it, and the wasm cell (the Windows wasm example links
     # it; nothing built here does).
     bazel build "${windows[@]}" @isomer//shared/wasm_host:wasmkit_runtime @isomer//shared/wasm_host:mixed_runtime \
         @isomer//windows/libraries/swift_ui_wasm:host //swift_map/example_directx_windows_application
-    results+=($?)
+    ran $?
     # The plain Windows Storybook run under Wine, where the builder has it
     # (CI image: Wine Staging, Xvfb, Mesa): it starts, opens stories and
     # draws them. Wine draws with its own DirectWrite and fonts, so this
@@ -462,10 +480,10 @@ if has windows; then
         PATH="$(dirname "$wine_bin"):$PATH" bazel run @isomer//tools/windows/wine_smoke -- \
             --exe "$windows_plain/storybook_windows_application.exe" --runtime "$windows_runtime" \
             --out "$root/.ci/windows-wine" text.styles buttons.labels controls.toggle images.symbols
-        results+=($?)
+        ran $?
     elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
         echo "container_build.sh: the Wine smoke needs Wine and the staged app on this runner (wine: ${wine_bin:-none})" >&2
-        results+=(1)
+        ran 1
     else
         echo "container_build.sh: no Wine here, so the Windows Storybook is built but not run"
     fi
@@ -495,17 +513,17 @@ if has windows; then
                     --translator "$exec_root/$translator" --hlsl-compile "$exec_root/$hlsl_compile" \
                     --renderer-pixels "$exec_root/$renderer_pixels" --renderer-check "$exec_root/$renderer_check" \
                     --runtime "$windows_runtime" --out "$root/.ci/windows-pixels"
-                results+=($?)
+                ran $?
             else
                 echo "container_build.sh: the pixel checks built, but a query named no program for them" >&2
-                results+=(1)
+                ran 1
             fi
         else
-            results+=(1)
+            ran 1
         fi
     elif [ "${ISOMER_WINDOWS_ON_LINUX:-}" = 1 ]; then
         echo "container_build.sh: the pixel checks need Wine on this runner" >&2
-        results+=(1)
+        ran 1
     fi
 fi
 if has android; then
@@ -515,11 +533,11 @@ if has android; then
     # CoreLocation and its provider for Android, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:android_arm64 @isomer//shared/wasm_host:wasmkit_runtime \
         @isomer//shared/wasm_host:mixed_runtime @isomer//frameworks/core_location
-    results+=($?)
+    ran $?
     # The Windows Electron package, zipped by the jar of the hermetic JDK
     # (x86_64 on Linux, so built beside Android).
     bazel build //isomer/electron/example_full_react_electron_application:example_windows_package
-    results+=($?)
+    ran $?
     # The checks that build for Android (some for wasm beside it; a
     # third-party library importing SwiftUI and Foundation with no
     # dependency named, through the implicit frameworks of the toolchain; the
@@ -545,18 +563,18 @@ if has android; then
         //isomer/tests/implicit_frameworks:coordinates_need_no_permission_test \
         //isomer/tests/implicit_frameworks:places_permissions_test \
         //swift_ffi/kotlin:app_build_test //swift_ffi/shared:long_name_analysis_test
-    results+=($?)
+    ran $?
     # Views keep their state when the system bars or the keyboard come and
     # go (tools/android/apksim_insets), where the image has apksim: the
     # project CI does, a fork running on a runner of GitHub does not.
     if [ -x /opt/apksim/apksim ]; then
         bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/apksim-insets" \
             --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
-        results+=($?)
+        ran $?
         # A drag lasts until its finger lifts, whatever the app moves under it.
         bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/apksim-gestures" \
             --apk-target //isomer/tests/android_gestures:gestures_apk
-        results+=($?)
+        ran $?
     else
         echo "container_build.sh: no apksim here, so the insets and gestures checks were not run"
     fi
@@ -564,22 +582,22 @@ if has android; then
     # location: the build must stop before linking, naming the attribute.
     location_log="$(bazel build //isomer/tests/implicit_frameworks:location_undeclared_android_application_apk 2>&1)"
     if printf "%s" "$location_log" | grep -q "uses CoreLocation.CLLocationManager, which needs a permission it doesn.t declare. Set .location = "; then
-        results+=(0)
+        :
     else
         echo "container_build.sh: an app using CLLocationManager without location did not stop naming the attribute:" >&2
         printf "%s\n" "$location_log" | tail -20 >&2
-        results+=(1)
+        ran 1
     fi
     # A library naming SwiftUI through @isomer_frameworks, analysed with the
     # module flag unset: the build must stop, naming the bazelrc line to add.
     unset_log="$(bazel build --nobuild --@isomer_frameworks//:isomer=@isomer_frameworks//:unset \
         //isomer/tests/frameworks_module:shared_view_android 2>&1)"
     if printf "%s" "$unset_log" | grep -q "build --@isomer_frameworks//:isomer=@isomer//:swift_ui"; then
-        results+=(0)
+        :
     else
         echo "container_build.sh: an unset @isomer_frameworks flag did not stop the build naming its line:" >&2
         printf "%s\n" "$unset_log" | tail -20 >&2
-        results+=(1)
+        ran 1
     fi
 fi
 if has web; then
@@ -604,10 +622,10 @@ if has web; then
     # phone (its files, links and width, its errors, Metal drawn).
     # CoreLocation and its provider for the web, which no app here takes yet.
     bazel build --platforms=@isomer//tools/platforms:wasm32 @isomer//frameworks/core_location
-    results+=($?)
+    ran $?
     # And, by their name, the check every web site has of its own imports.
     site_tests="$(bazel query --noshow_progress "filter(_site_imports_test\$, tests(//...))")" && [ -n "$site_tests" ]
-    results+=($?)
+    ran $?
     run_tests --test_output=errors //isomer/tests/sqlite_wasi:sqlite_file_test //isomer/tests/webview_session:session_test \
         //isomer/tests/sqlite_wasi:sqlite_file_threads_test //isomer/tests/wasm_engines:wasmkit_threads_test \
         //isomer/tests/wasm_key_event:wasm_key_event_test //isomer/tests/wasm_guest_access:wasm_guest_access_test \
@@ -616,16 +634,16 @@ if has web; then
         $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
         //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test //isomer/tests/site:all
-    results+=($?)
+    ran $?
 fi
 if has linux; then
     # The tests of the Storybooks as apps: the web one is built here and run
     # in headful mode; the Linux one runs here, under Xvfb.
     bazel build //isomer/tests/platforms:all
-    results+=($?)
+    ran $?
     run_tests --test_output=errors //isomer/tests/platforms:storybook_linux_test //isomer/tests/notices:linux_notices_test \
         //isomer/tests/linux_main_queue:linux_main_queue_test
-    results+=($?)
+    ran $?
     # The headless tests: the Storybook built for the headless host and
     # driven through its runtime (//isomer/headless in the examples), nothing
     # drawn, and served over every transport (//isomer/remote: gRPC, WebSockets,
@@ -638,12 +656,12 @@ if has linux; then
                                  -//isomer/headless/storybook_headless_application:storybook_headful_apple_runner)
     run_tests --@isomer//headless $(log_of headless) --test_output=errors -- //isomer/headless/... //isomer/remote/... \
         //isomer/shared/selection_probe_application:selection_probe_server ${apple_headless[@]+"${apple_headless[@]}"}
-    results+=($?)
+    ran $?
     # The headful apps and their tests built (run in headful mode).
     bazel build --@isomer//drive:headful $(log_of headful) //isomer/remote:headful_web_test \
         //isomer/headless/storybook_headless_application:storybook_headful_web_test \
         //isomer/headless/storybook_headless_application:storybook_headful_linux_test
-    results+=($?)
+    ran $?
     cd "$root"
     # The Linux wasm cell too (Shaker on Linux links it; nothing
     # here does), mixed mode on Linux (its thread on corelibs Foundation),
@@ -651,14 +669,14 @@ if has linux; then
     # run by hand, as the Metal checks on OpenGL ES are).
     bazel build //metal/gles2/tests:pixels //metal/gles/tests/renderer:pixels //linux/libraries/swift_ui_wasm //shared/wasm_host:mixed_runtime \
         //metal/cpp/tests:gles_metal_cpp_check
-    results+=($?)
+    ran $?
     # Exercise the private fallback and all six production shader entries
     # on Mesa without a display. Cache population remains build-only.
     if [ "$mode" != all ]; then
         EGL_PLATFORM=surfaceless bazel run //metal/gles/tests/renderer:pixels
-        results+=($?)
+        ran $?
         EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=2.0 bazel run //metal/gles2/tests:pixels
-        results+=($?)
+        ran $?
     fi
     # A one_configuration (the slim reactor SwiftUI) analysed with the in-app
     # SwiftProtobuf flag on, which records the configuration it came from as
@@ -667,23 +685,23 @@ if has linux; then
     # never walks.
     bazel build --nobuild --features=swift.emit_symbol_graph \
         --@isomer//:swift_protobuf_in_app_configuration //wasm/libraries/hot_swift_ui
-    results+=($?)
+    ran $?
     # And every test of the isomer module, by pattern, so that a new one runs
     # with nothing to add here. Bazel leaves out the manual ones and those of
     # another system (target_compatible_with; the Mac runs its own: mode
     # mac). Those built for wasm are WASI commands run in headless Chrome
     # (//tools/wasm/wasi_run_browser).
     run_tests --test_output=errors --build_tests_only //...
-    results+=($?)
+    ran $?
     cd "$root/examples"
 fi
 # The examples have no such pattern, as each platform takes flags of its own:
 # a test that neither ran above nor is listed as run elsewhere fails here.
 if has web && has linux && has android; then
     swift "$root/tools/ci/check_example_tests.swift" "${example_tests[@]}"
-    results+=($?)
+    ran $?
     swift "$root/tools/ci/check_package_lists.swift"
-    results+=($?)
+    ran $?
 fi
 echo "container_build.sh: the tests took $((SECONDS - start)) s"
 
@@ -693,22 +711,26 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
         if [ -n "${ISOMER_ANDROID_X86_64:-}" ]; then
             bazel build --android_platforms=@rules_android//:x86_64 \
                 //isomer/android/storybook_android_application:storybook_android_application_apk
-            results+=($?)
+            ran $?
         fi
         # An app with AndroidX of its own points Isomer at its set
         # (docs/android_maven.md): the Android Storybook built through one.
         bazel build --@isomer//android/maven:androidx=//isomer/tests/android_maven:androidx_for_isomer \
             //isomer/android/storybook_android_application:storybook_android_application_apk
-        results+=($?)
+        ran $?
         # SwiftMap on Android as an app of its own (its MapSurfaceView and
         # bridge, which the Storybook, linking only the map engine, never
         # builds), in the examples module.
         bazel build //swift_map/example_opengl_android_application:example_opengl_android_application_apk
-        results+=($?)
+        ran $?
     fi
     df -h / /mnt 2> /dev/null || df -h /
     "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
-    for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
+    exit 0
+fi
+fi
+# tests: nothing more, those apps being another run of this script (apps).
+if [ "$collect" = 0 ]; then
     exit 0
 fi
 # The apps tested elsewhere, on the other GitHub machines: the workflow
@@ -740,13 +762,13 @@ if has apple; then
     # fails here, not in an app below the minimum of the Storybook.
     bazel build --ios_multi_cpus=sim_arm64 //isomer/apple/minimum_os_application:minimum_os_ios_application \
         //isomer/apple/minimum_os_application:minimum_os_macos_application
-    results+=($?)
+    ran $?
     # The same apps with their drivers built in (--@isomer//drive:headful),
     # for the Storybook tests run headful (tools/ci/hosted_headful_test.sh).
     headful=(--@isomer//drive:headful)
     bazel build "${headful[@]}" --ios_multi_cpus=sim_arm64 \
         //isomer/apple/storybook_ios_application:storybook_ios_sim_application //isomer/apple/storybook_macos_application
-    results+=($?)
+    ran $?
     for f in $(files "${headful[@]}" --ios_multi_cpus=sim_arm64 //isomer/apple/storybook_ios_application:storybook_ios_sim_application) \
              $(files "${headful[@]}" //isomer/apple/storybook_macos_application); do
         case "$f" in *.ipa | *.zip) cp "$exec_root/$f" "$platforms_out/headful/" ;; esac
@@ -756,7 +778,7 @@ if has apple; then
     if bazel build "$runner"; then
         for f in $(files "$runner"); do cp "$exec_root/$f" "$platforms_out/headful/storybook_headful_apple_runner"; done
     else
-        results+=(1)
+        ran 1
     fi
     # The driver probe on the SwiftUI of Apple (views shaped as those of an
     # app), upright and turned to landscape by itself, and on the Mac, and
@@ -779,7 +801,7 @@ if has apple; then
         done
         for f in $(files "$probe_runner"); do cp "$exec_root/$f" "$platforms_out/headful/probe/driver_probe_headful_apple_runner"; done
     else
-        results+=(1)
+        ran 1
     fi
     # And the tests hosted in the iPhone app: their XCTest bundle and the
     # app built to host them (headful, for the simulator), which the Mac
@@ -797,7 +819,7 @@ if has apple; then
         done
         ls -l "$platforms_out/headful/hosted"
     else
-        results+=(1)
+        ran 1
     fi
 fi
 if has android; then
@@ -823,7 +845,7 @@ if has android; then
                 esac
             done
         else
-            results+=(1)
+            ran 1
         fi
     done
     # The Storybook in web-view mode (its site in the APK, Kotlin only; for
@@ -838,7 +860,7 @@ if has android; then
             esac
         done
     fi
-    [ -f "$platforms_out/android-$abi/webview.apk" ] || { echo "no web-view APK"; results+=(1); }
+    [ -f "$platforms_out/android-$abi/webview.apk" ] || { echo "no web-view APK"; ran 1; }
     # A compiled app with a wasm page in it (WasmView, its launch off the
     # main thread), for the launch check after the stories there: a page
     # that traps at launch fails it.
@@ -851,7 +873,7 @@ if has android; then
             esac
         done
     fi
-    [ -f "$platforms_out/android-$abi/wasm_page.apk" ] || { echo "no wasm page APK"; results+=(1); }
+    [ -f "$platforms_out/android-$abi/wasm_page.apk" ] || { echo "no wasm page APK"; ran 1; }
     # A split view whose first selection gives its detail a bar, for the check
     # on a wide screen after the wasm page there.
     split_pane=//isomer/android/split_pane_probe_android_application:split_pane_probe_android_application_apk
@@ -863,7 +885,7 @@ if has android; then
             esac
         done
     fi
-    [ -f "$platforms_out/android-$abi/split_pane.apk" ] || { echo "no split pane APK"; results+=(1); }
+    [ -f "$platforms_out/android-$abi/split_pane.apk" ] || { echo "no split pane APK"; ran 1; }
 fi
 if has windows; then
     # The plain app kept before its headful build (above), for
@@ -902,9 +924,8 @@ df -h / /mnt 2> /dev/null || df -h /
 # What the repository cache holds, and what main saving it would trim
 # (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
 "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/isomer-bazel}" || true
-for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
 exit 0
 '
 
 cd "$ROOT/examples"
-exec bash -c "$steps" container_build "$ROOT" "$mode" "$out" "$platforms" "$@"
+exec bash -c "$steps" container_build "$ROOT" "$mode" "$out" "$platforms" "$collect" "$@"
