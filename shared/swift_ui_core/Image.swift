@@ -15,13 +15,23 @@ public enum ContentMode: Sendable {
     case fill
 }
 
+/// How a resizable picture takes the size it is offered (measured on iOS
+/// 27.2; `RenderNode.pictureSize`, Layout.swift).
+package enum ImageScaling: Sendable {
+    /// `.resizable()` alone: all of it, whatever the picture's proportions.
+    case stretch
+    /// `.scaledToFit()`: the largest box of its proportions inside it.
+    case fit
+    /// `.scaledToFill()`: the smallest box of its proportions that covers it.
+    case fill
+}
+
 public struct Image {
     let source: String
     let isRemote: Bool
     var isResizable = false
     /// `.symbolRenderingMode(_:)` on the image itself, before the one around it.
     var symbolMode: SymbolRenderingMode?
-    var contentMode: ContentMode?
     /// `.interpolation(.none)`: no smoothing (pixel art, QR codes).
     var interpolation: Interpolation?
 
@@ -274,7 +284,7 @@ extension Image: _PrimitiveView {
         }
         if let iconSize = ctx.env.tabIconSize {
             let node = RenderNode(kind: .image(
-                source: source, isRemote: isRemote, resizable: true, fit: true
+                source: source, isRemote: isRemote, resizable: true, scaling: .fit
             ))
             node.fixedWidth = iconSize
             node.fixedHeight = iconSize
@@ -293,7 +303,7 @@ extension Image: _PrimitiveView {
             source: source,
             isRemote: isRemote,
             resizable: isResizable,
-            fit: contentMode != .fill
+            scaling: .stretch
         ))
         node.opacity = ctx.env.opacity
         if interpolation == Interpolation.none { node.imageInterpolation = "none" }
@@ -402,7 +412,7 @@ extension AsyncImage: _PrimitiveView {
             source: url.absoluteString,
             isRemote: true,
             resizable: false,
-            fit: true
+            scaling: .stretch
         ))
         node.opacity = ctx.env.opacity
         return node

@@ -142,6 +142,34 @@ func measure(_ node: RenderNode, proposal: ProposedSize, ctx: LayoutContext) -> 
     return size
 }
 
+/// The size a resizable picture takes, as SwiftUI's does (measured on iOS
+/// 27.2): stretched, what it is offered, and its own size on a side with no
+/// offer; fitting or filling, the box of its own proportions that lies in what
+/// is offered or covers it (so filling can be larger than what is offered), or
+/// has the one side offered. Its own size where nothing is.
+func pictureSize(_ own: CGSize, scaling: ImageScaling, offered: ProposedSize) -> CGSize {
+    guard scaling != .stretch, own.width > 0, own.height > 0 else {
+        return CGSize(width: offered.width ?? own.width, height: offered.height ?? own.height)
+    }
+    let across = offered.width.map { $0 / own.width }, down = offered.height.map { $0 / own.height }
+    let scale: CGFloat
+    if let across, let down {
+        scale = scaling == .fit ? min(across, down) : max(across, down)
+    } else {
+        scale = across ?? down ?? 1
+    }
+    return CGSize(width: own.width * scale, height: own.height * scale)
+}
+
+/// Whether `node` is a picture (through single-child wrappers) that keeps its
+/// proportions: it may take less than its share of a stack, or more.
+private func keepsProportions(_ node: RenderNode) -> Bool {
+    var current = node
+    while case .box = current.kind, current.children.count == 1 { current = current.children[0] }
+    if case .image(_, _, true, let scaling) = current.kind { return scaling != .stretch }
+    return false
+}
+
 /// Set while a node is measured when its answer depends on more than its
 /// subtree (an image still loading): it, and the nodes around it, are
 /// measured again next frame.
@@ -367,7 +395,7 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         // Greedy: fills whatever it is offered.
         return CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
 
-    case .image(let source, let isRemote, let resizable, _):
+    case .image(let source, let isRemote, let resizable, let scaling):
         let intrinsic: CGSize
         switch ctx.imageInfo(source, isRemote) {
         case .ready(let size):
@@ -379,13 +407,7 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         case .failed:
             intrinsic = CGSize(width: 80, height: 80)
         }
-        if resizable {
-            return CGSize(
-                width: proposal.width ?? intrinsic.width,
-                height: proposal.height ?? intrinsic.height
-            )
-        }
-        return intrinsic
+        return resizable ? pictureSize(intrinsic, scaling: scaling, offered: proposal) : intrinsic
 
     case .scroll(let axis):
         let contentProposal = axis == .vertical
@@ -511,9 +533,21 @@ private func measureStack(
 
     if !flexibleIndices.isEmpty {
         if let available = proposedAxis {
-            let leftover = max(0, available - rigidTotal - totalSpacing)
-            let share = leftover / CGFloat(flexibleIndices.count)
-            for i in flexibleIndices {
+            var leftover = max(0, available - rigidTotal - totalSpacing)
+            // Pictures that keep their proportions first: what they leave, or
+            // take beyond their share, changes what the others share.
+            var others = flexibleIndices.count
+            for i in flexibleIndices where keepsProportions(node.children[i]) {
+                let share = leftover / CGFloat(others)
+                let childProposal = axis == .horizontal
+                    ? ProposedSize(width: share, height: proposedCross)
+                    : ProposedSize(width: proposedCross, height: share)
+                sizes[i] = measure(node.children[i], proposal: childProposal, ctx: childCtx)
+                leftover = max(0, leftover - axisLength(sizes[i]))
+                others -= 1
+            }
+            let share = leftover / CGFloat(max(1, others))
+            for i in flexibleIndices where others == flexibleIndices.count || !keepsProportions(node.children[i]) {
                 let childProposal = axis == .horizontal
                     ? ProposedSize(width: share, height: proposedCross)
                     : ProposedSize(width: proposedCross, height: share)
@@ -639,9 +673,13 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
         let over = Runtime.shared.edgeDisplacement(
             path: node.identityPath ?? "", viewport: axis == .vertical ? frame.height : frame.width
         )
+        // Wider than it (or taller, where it scrolls sideways): over both its
+        // edges alike, as SwiftUI's lies. (Not by the point or two that wrapped
+        // text is measured wider than what it was offered.)
+        func beyond(_ length: CGFloat, _ room: CGFloat) -> CGFloat { length - room > 2 ? (room - length) / 2 : 0 }
         let origin = axis == .vertical
-            ? CGPoint(x: frame.minX, y: frame.minY - offset + over)
-            : CGPoint(x: frame.minX - offset + over, y: frame.minY)
+            ? CGPoint(x: frame.minX + beyond(contentSize.width, frame.width), y: frame.minY - offset + over)
+            : CGPoint(x: frame.minX - offset + over, y: frame.minY + beyond(contentSize.height, frame.height))
         var contentContext = ctx
         contentContext.margins = ctx.margins?.scrolling(axis)
         place(content, in: CGRect(

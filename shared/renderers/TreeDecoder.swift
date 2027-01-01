@@ -462,6 +462,7 @@ package final class FlatTreeDecoder {
             case "maxH": out.maxHeight = Double(kv.value).map { CGFloat($0) }
             case "posX": out.positionX = Double(kv.value).map { CGFloat($0) }
             case "posY": out.positionY = Double(kv.value).map { CGFloat($0) }
+            case "fixed": out.fixedSize = kv.value
             case "clip": out.clipsContent = kv.value == "1"
             case "select": out.textSelection = kv.value == "1"
             case "nohit": out.hitTestingDisabled = kv.value == "1"
@@ -542,7 +543,7 @@ package final class FlatTreeDecoder {
                 source: n.src ?? "",
                 isRemote: n.remote ?? false,
                 resizable: n.resizable ?? false,
-                fit: n.fit ?? false)
+                scaling: n.fit != true ? .fill : n.params.contains { $0.key == "stretch" } ? .stretch : .fit)
         case .textfield:
             return .textField(placeholder: n.placeholder ?? "")
         case .slider:

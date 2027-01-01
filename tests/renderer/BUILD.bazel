@@ -22,6 +22,7 @@ swift_binary(
         "NavigationLevelTests.swift",
         "ObservableObjectTests.swift",
         "OwnStateTests.swift",
+        "PictureSizeTests.swift",
         "PresentedDestinationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",

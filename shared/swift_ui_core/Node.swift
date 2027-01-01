@@ -68,7 +68,7 @@ package final class RenderNode {
         case divider
         /// Clipping scroll container (single child = content).
         case scroll(StackAxis)
-        case image(source: String, isRemote: Bool, resizable: Bool, fit: Bool)
+        case image(source: String, isRemote: Bool, resizable: Bool, scaling: ImageScaling)
         case textField(placeholder: String)
         case slider
         case gradient(ShapeKind, GradientPaint)

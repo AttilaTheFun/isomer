@@ -1,0 +1,146 @@
+// How large a picture is and where it is drawn, in each kind of place, against
+// what SwiftUI answered on iOS 27.2 for the same views (a picture twice as wide
+// as high, beside a word 16 by 20.33 points).
+import Foundation
+import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
+import IsomerSwiftUI
+
+private enum Mode: String, CaseIterable { case plain, fit, fill, own }
+
+private struct Place {
+    var name: String
+    var width: Double, height: Double
+    /// The picture's x, y, width and height by mode (plain, fit, fill, own),
+    /// for one 40 by 20; and, where it differs, for one 400 by 200.
+    var small: [[Double]]
+    var big: [Int: [Double]] = [:]
+    /// The word's x and y by mode.
+    var word: [[Double]]?
+}
+
+private let places = [
+    Place(name: "zstack", width: 160, height: 160,
+          small: [[0, 0, 160, 160], [0, 40, 160, 80], [-80, 0, 320, 160], [60, 70, 40, 20]], big: [3: [-120, -20, 400, 200]]),
+    Place(name: "vstack", width: 160, height: 160,
+          small: [[0, 28.3, 160, 131.7], [0, 54.2, 160, 80], [-51.7, 28.3, 263.3, 131.7], [60, 84.2, 40, 20]],
+          big: [3: [-120, -5.8, 400, 200]], word: [[72, 0], [72, 25.8], [72, 0], [72, 55.8]]),
+    Place(name: "hstack", width: 160, height: 100,
+          small: [[24, 0, 136, 100], [24, 16, 136, 68], [-8, 0, 200, 100], [72, 40, 40, 20]],
+          word: [[0, 39.8], [0, 39.8], [-32, 39.8], [48, 39.8]]),
+    Place(name: "vscroll", width: 160, height: 160,
+          small: [[0, 28.3, 160, 20], [0, 28.3, 160, 80], [0, 28.3, 160, 80], [60, 28.3, 40, 20]],
+          big: [0: [0, 28.3, 160, 200], 3: [-120, 28.3, 400, 200]]),
+    Place(name: "hscroll", width: 160, height: 100,
+          small: [[24, 0, 40, 100], [24, 0, 200, 100], [24, 0, 200, 100], [24, 40, 40, 20]],
+          big: [0: [24, 0, 400, 100], 3: [24, -50, 400, 200]]),
+    Place(name: "width", width: 402, height: 700,
+          small: [[151, 0, 100, 700], [151, 325, 100, 50], [-499, 0, 1400, 700], [181, 340, 40, 20]],
+          big: [3: [1, 250, 400, 200]]),
+    Place(name: "height", width: 402, height: 700,
+          small: [[0, 320, 402, 60], [141, 320, 120, 60], [0, 249.5, 402, 201], [181, 340, 40, 20]],
+          big: [3: [1, 250, 400, 200]]),
+    Place(name: "maximum", width: 160, height: 160,
+          small: [[20, 20, 120, 120], [20, 50, 120, 60], [-40, 20, 240, 120], [60, 70, 40, 20]], big: [3: [-120, -20, 400, 200]]),
+    // (The other picture is plain: what the first leaves is its.)
+    Place(name: "two", width: 160, height: 160,
+          small: [[0, 28.3, 160, 61.8], [18.2, 28.3, 123.7, 61.8], [0, 28.3, 160, 80], [60, 28.3, 40, 20]],
+          big: [3: [-120, -9.8, 400, 200]]),
+    Place(name: "ideal", width: 160, height: 160,
+          small: [[60, 70, 40, 20], [60, 70, 40, 20], [60, 70, 40, 20], [60, 70, 40, 20]],
+          big: [0: [-120, -20, 400, 200], 1: [-120, -20, 400, 200], 2: [-120, -20, 400, 200], 3: [-120, -20, 400, 200]]),
+    Place(name: "padding", width: 160, height: 160,
+          small: [[10, 38.3, 140, 111.7], [10, 59.2, 140, 70], [-31.7, 38.3, 223.3, 111.7], [60, 84.2, 40, 20]],
+          big: [3: [-120, -5.8, 400, 200]]),
+]
+
+@MainActor
+func checkPictureSizes(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    struct Shown: View {
+        let mode: Mode
+        @ViewBuilder var body: some View {
+            switch mode {
+            case .plain: Image("picture").resizable()
+            case .fit: Image("picture").resizable().scaledToFit()
+            case .fill: Image("picture").resizable().scaledToFill()
+            case .own: Image("picture")
+            }
+        }
+    }
+    struct Word: View {
+        var body: some View { Color.clear.frame(width: 16, height: 20.33).accessibilityIdentifier("word") }
+    }
+    struct Placed: View {
+        let place: String, mode: Mode
+        var shown: Shown { Shown(mode: mode) }
+        @ViewBuilder var body: some View {
+            switch place {
+            case "zstack": ZStack { Color.gray; shown }.frame(width: 160, height: 160)
+            case "vstack": VStack(spacing: 8) { Word(); shown }.frame(width: 160, height: 160)
+            case "hstack": HStack(spacing: 8) { Word(); shown }.frame(width: 160, height: 100)
+            case "vscroll": ScrollView { VStack(spacing: 8) { Word(); shown } }.frame(width: 160, height: 160)
+            case "hscroll": ScrollView(.horizontal) { HStack(spacing: 8) { Word(); shown } }.frame(width: 160, height: 100)
+            case "width": shown.frame(width: 100)
+            case "height": shown.frame(height: 60)
+            case "maximum": shown.frame(maxWidth: 120, maxHeight: 120).frame(width: 160, height: 160)
+            case "two": VStack(spacing: 8) { Word(); shown; Image("other").resizable() }.frame(width: 160, height: 160)
+            case "ideal": shown.fixedSize().frame(width: 160, height: 160)
+            default: VStack(spacing: 8) { Word(); shown.padding(10) }.frame(width: 160, height: 160)
+            }
+        }
+    }
+    let host = StubHost()
+    var drawn: [String: (dest: CGRect, clip: CGRect)] = [:]
+    host.onImagePlace = { drawn[$0] = ($1, $2) }
+    func show(_ view: some View, width: Double, height: Double) -> RenderNode {
+        drawn = [:]
+        runtime.installRootView { view }
+        runtime.start(host: host, width: width, height: height)
+        // As the window's host lays it out, and as one that gets it over the
+        // wire does (Linux, Windows).
+        return mock.lastTree!
+    }
+    func near(_ rect: CGRect?, _ wanted: [Double]) -> Bool {
+        guard let rect else { return false }
+        return zip([rect.minX, rect.minY, rect.width, rect.height], wanted).allSatisfy { abs(Double($0) - $1) < 0.2 }
+    }
+    for big in [false, true] {
+        host.imageSize = big ? CGSize(width: 400, height: 200) : CGSize(width: 40, height: 20)
+        for place in places {
+            for (at, mode) in Mode.allCases.enumerated() {
+                // (A word squeezed to nothing beside one 400 wide is the
+                // text's rule, not the picture's.)
+                if big, place.name == "hstack", mode == .own { continue }
+                let tree = show(Placed(place: place.name, mode: mode), width: place.width, height: place.height)
+                let wanted = big ? place.big[at] ?? place.small[at] : place.small[at]
+                let wire = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: tree))
+                for (how, root) in [("here", tree), ("over the wire", wire)] {
+                    drawn = [:]
+                    runtime.drawTree(root: root)
+                    let called = "\(place.name), \(mode.rawValue), \(big ? "big" : "small"), \(how)"
+                    expect(near(drawn["picture"]?.dest, wanted),
+                           "a picture is as large as SwiftUI's: \(called) (\(String(describing: drawn["picture"]?.dest)), not \(wanted))")
+                    expect(drawn["picture"]?.clip == drawn["picture"]?.dest, "what spills over its frame shows: \(called)")
+                    if let word = place.word?[at], how == "here", !big || mode != .own {
+                        let frame = laidOutViews(runtime.layoutTree(root: root).0).first { $0.identifier == "word" }?.frame
+                        expect(near(frame, [word[0], word[1], 16, 20.33]), "what is beside it moves as SwiftUI's: \(called) (\(String(describing: frame)))")
+                    }
+                }
+            }
+        }
+    }
+
+    // A frame around it has its own alignment.
+    _ = show(Image("picture").resizable().scaledToFit().frame(width: 100, height: 100, alignment: .top), width: 100, height: 100)
+    runtime.drawTree(root: mock.lastTree!)
+    expect(near(drawn["picture"]?.dest, [0, 0, 100, 50]), "a picture lies in its frame where the frame says (\(drawn))")
+    // Framed first, it stays stretched over the frame.
+    _ = show(Image("picture").resizable().frame(width: 50, height: 100).scaledToFit(), width: 200, height: 200)
+    runtime.drawTree(root: mock.lastTree!)
+    expect(near(drawn["picture"]?.dest, [75, 50, 50, 100]), "a framed picture keeps its frame (\(drawn))")
+    // Rounded corners cut it at the view they are on.
+    _ = show(Image("picture").resizable().scaledToFill().frame(width: 60, height: 60).cornerRadius(12), width: 200, height: 200)
+    runtime.drawTree(root: mock.lastTree!)
+    expect(near(drawn["picture"]?.dest, [40, 70, 120, 60]) && near(drawn["picture"]?.clip, [70, 70, 60, 60]),
+           "rounded corners are the frame's (\(drawn))")
+}

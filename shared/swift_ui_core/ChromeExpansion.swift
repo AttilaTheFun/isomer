@@ -37,7 +37,7 @@ func expandedDrawingRoot(_ source: RenderNode) -> RenderNode {
 }
 
 private func drawnImage(_ spec: HostViewSpec) -> RenderNode.Kind {
-    .image(source: spec.value, isRemote: spec.value.hasPrefix("http"), resizable: true, fit: true)
+    .image(source: spec.value, isRemote: spec.value.hasPrefix("http"), resizable: true, scaling: .fit)
 }
 
 @MainActor

@@ -1,31 +1,10 @@
 // View modifiers. Each modifier wraps its content in a `.box` render node
 // carrying the relevant decoration, or adjusts the inherited environment.
 
-/// Walks single-child wrappers (frame/padding boxes) down to an image node and
-/// applies a corner radius to it, so the host rounds/clips the image directly.
-/// Push a fixed `.frame` size down to a wrapped image (through box wrappers,
-/// like the radius propagation below): element-styled hosts (the React
-/// renderer's <img>) size the image itself — percentage sizing against
-/// content-sized flex wrappers resolves to the natural size, which is how
-/// thumbnails end up at varying widths.
 import Foundation
 
-func propagateImageFixedSize(_ node: RenderNode, width: CGFloat?, height: CGFloat?) {
-    var current: RenderNode? = node
-    while let n = current {
-        if case .image = n.kind {
-            if n.fixedWidth == nil { n.fixedWidth = width }
-            if n.fixedHeight == nil { n.fixedHeight = height }
-            return
-        }
-        if case .box = n.kind, n.children.count == 1 {
-            current = n.children.first
-        } else {
-            return
-        }
-    }
-}
-
+/// Walks single-child wrappers (frame/padding boxes) down to an image node and
+/// applies a corner radius to it, so the host rounds/clips the image directly.
 func propagateImageCornerRadius(_ node: RenderNode, _ radius: CGFloat, force: Bool = false) {
     var current: RenderNode? = node
     while let n = current {
@@ -44,15 +23,17 @@ func propagateImageCornerRadius(_ node: RenderNode, _ radius: CGFloat, force: Bo
     }
 }
 
-/// An image (through single-child wrappers) fits or fills its frame.
+/// An image (through single-child wrappers) fits or fills what it is offered.
+/// Not one with a frame around it already: that frame is then what has the
+/// proportions, and the image stays stretched over it.
 func propagateImageContentMode(_ node: RenderNode, _ mode: ContentMode) {
     var current: RenderNode? = node
     while let n = current {
         if case .image(let source, let isRemote, let resizable, _) = n.kind {
-            n.kind = .image(source: source, isRemote: isRemote, resizable: resizable, fit: mode != .fill)
+            n.kind = .image(source: source, isRemote: isRemote, resizable: resizable, scaling: mode == .fill ? .fill : .fit)
             return
         }
-        if case .box = n.kind, n.children.count == 1 {
+        if case .box = n.kind, n.children.count == 1, n.fixedWidth == nil || n.fixedHeight == nil {
             current = n.children.first
         } else {
             return
@@ -242,7 +223,6 @@ extension View {
     ) -> some View {
         _ModifiedView(child: self, descend: "frame", pure: true) { inner, _ in
             if width != nil || height != nil {
-                propagateImageFixedSize(inner, width: width, height: height)
             }
             // An app's shape framed to a size: its path is asked in it.
             if let width, let height, case .shape(.path, _, _) = inner.kind {
