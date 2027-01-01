@@ -65,7 +65,14 @@ private fun wordsLine(node: SemanticsNode, guide: AlignmentLine, last: Boolean):
         at.children.forEach(::walk)
     }
     walk(node)
+    // (The line is the text modifier's, around the innermost coordinates.)
     val word = (if (last) words.lastOrNull() else words.firstOrNull())?.layoutInfo?.coordinates ?: return null
-    val line = word[guide]
-    return if (line == AlignmentLine.Unspecified) null else word.positionInWindow().y + line
+    val outside = word.parentLayoutCoordinates
+    var at: LayoutCoordinates? = word
+    while (at != null && at !== outside) {
+        val line = at[guide]
+        if (line != AlignmentLine.Unspecified) return at.positionInWindow().y + line
+        at = at.parentCoordinates
+    }
+    return null
 }
