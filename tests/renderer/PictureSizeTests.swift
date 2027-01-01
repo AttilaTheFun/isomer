@@ -242,6 +242,7 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
     }
 
     checkCircleClips(mock)
+    checkClippedTaps(mock)
 
     for (axis, wanted, word) in beyond {
         let views = laidOutViews(runtime.layoutTree(root: show(Beyond(axis: axis), width: 160, height: 40)).0)
@@ -505,4 +506,51 @@ private func checkCircleClips(_ mock: MockRenderer) {
                "the clip changes even when the numeric radius does not")
     }
     expect(encoder.incrementalMismatches == 0, "all circle updates equal complete encodings")
+}
+
+/// Clipping changes what shows. SwiftUI on iOS 27.2 accepted the taps
+/// below on clear parts of the view, including a tap made inside the clip.
+/// An explicit content shape is a separate request.
+@MainActor
+private func checkClippedTaps(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    var hits = 0
+    let hit = { hits += 1 }
+    let host = StubHost()
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { id, value in encoder.handlers[id]?(value) }
+    var kept: RenderNode?
+    encoder.incrementalEnabled = true
+    encoder.verifyIncremental = true
+
+    func check(_ name: String, _ points: [(Int, Int)], _ swatch: some View) {
+        runtime.installRootView { swatch }
+        runtime.start(host: host, width: 200, height: 120)
+        let tree = mock.lastTree!
+        let updates = encoder.encodePatch(root: tree)
+        let copy = decoder.applyPatch(bytes: updates, to: kept)
+        kept = copy
+        for (arm, view) in [("direct", tree), ("host", copy)] {
+            runtime.drawTree(root: view)
+            for (x, y) in points {
+                let before = hits
+                runtime.pointerEvent(kind: 0, x: Double(100 + x), y: Double(60 + y))
+                runtime.pointerEvent(kind: 1, x: Double(100 + x), y: Double(60 + y))
+                expect(hits == before + 1, "\(arm) \(name) still takes a tap at \(x), \(y)")
+            }
+        }
+    }
+
+    let small = Color.red.frame(width: 100, height: 64)
+    let wide = Color.red.frame(width: 164, height: 64)
+    let square = Color.red.frame(width: 88, height: 88)
+    check("small", [(44, 0), (-42, 24)], small.clipShape(Circle()).onTapGesture(perform: hit))
+    check("outside", [(70, 0), (-70, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    check("inside", [(70, 0), (-70, 0)], wide.onTapGesture(perform: hit).clipShape(Circle()))
+    check("square", [(39, 39)], square.clipShape(Circle()).shadow(radius: 3).onTapGesture(perform: hit))
+    check("corners", [(70, 0), (-70, 0)], wide.cornerRadius(16).onTapGesture(perform: hit))
+    check("circle", [(0, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    check("capsule", [(70, 0)], wide.clipShape(Capsule()).onTapGesture(perform: hit))
+    check("circle again", [(70, 0)], wide.clipShape(Circle()).onTapGesture(perform: hit))
+    expect(encoder.incrementalMismatches == 0, "tap updates equal the complete encodings")
 }

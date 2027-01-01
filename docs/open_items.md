@@ -236,6 +236,11 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   types where Apple's are classes, and public underscored host hooks.
   parity.py reports it as a known gap without failing `--check`
   (tools/parity/reasons/ImageIO.json says what the fix is).
+- **Rounded clips on plain fills in MetalRenderer.** The rectangle pipeline
+  cuts a child fill to a circular clip. For other ancestor clips, such as
+  a wide capsule or a rounded rectangle, it observes the straight sides
+  and can still paint into the corners. A fill that draws its own rounded
+  outline and an image clipped by its parent use separate paths.
 - **`.keyboardType(_:)` on the drawn renderers**: Compose and the web's DOM
   renderer show the keyboard a field asks for; where Isomer draws the field
   itself (the GPU renderer, on Android and the web) its typing overlay still
