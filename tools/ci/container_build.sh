@@ -34,6 +34,11 @@
 #                                     # (the owner, 2026-11-08: headless tests
 #                                     # before a merge, builds after one)
 #   tools/ci/container_build.sh headful  # the tests that draw (web, linux)
+#   tools/ci/container_build.sh apps  # only the apps tested elsewhere (apple,
+#                                     # android), into .ci/platforms: what
+#                                     # the release's other lanes wait for
+#   tools/ci/container_build.sh tests # the default without those apps: with
+#                                     # apps, in either order, the whole of it
 #   tools/ci/container_build.sh mac   # on a Mac: the tests that need macOS,
 #                                     # isomer's own and the examples'
 #   tools/ci/container_build.sh package <dir> <bazel build args>…
@@ -131,6 +136,7 @@ add_probes() { local app; for app in "$@"; do apps+=("$probe:selection_probe_$ap
 
 mode=build
 out=""
+collect=1
 if [ "${1:-}" = package ]; then
     [ $# -ge 3 ] || { echo "usage: tools/ci/container_build.sh package <dir> <bazel build args…>" >&2; exit 1; }
     mkdir -p "$2"
@@ -143,9 +149,18 @@ if [ "${1:-}" = package ]; then
     chmod 775 "$out"
     mode=package
     shift 2
-elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ]; then
+elif [ "$*" = apps ]; then
+    mode=apps
+    if ! has apple && ! has android; then
+        echo "container_build.sh: apps are the iPhone's, the Mac's and Android's: ISOMER_PLATFORMS names none of them" >&2; exit 2
+    fi
+    set --
+    # Android's are built one by one as they are copied, below.
+    ! has apple || set -- --ios_multi_cpus=sim_arm64 //isomer/apple/storybook_ios_application:storybook_ios_sim_application \
+        //isomer/apple/webview_ios_application //isomer/apple/storybook_macos_application
+elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ] || [ "$*" = headful ] || [ "$*" = tests ]; then
     mode=checks
-    [ $# -eq 0 ] || mode="$*"
+    case "$*" in "") ;; tests) collect=0 ;; *) mode="$*" ;; esac
     if [ "$mode" = headful ] && ! has web && ! has linux; then
         echo "container_build.sh: headful runs the web and Linux tests: ISOMER_PLATFORMS names neither" >&2; exit 2
     fi
@@ -199,7 +214,7 @@ fi
 # The build in the examples' module, then (the checks) the tests in
 # isomer's and the examples', or (package) the packages copied out.
 steps='
-root=$1 mode=$2 out=$3 platforms=$4; shift 4
+root=$1 mode=$2 out=$3 platforms=$4 collect=$5; shift 5
 has() { [[ $platforms == *" $1 "* ]]; }
 cd "$root/examples"
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
@@ -245,7 +260,7 @@ elif [ $targets -eq 1 ]; then
     bazel build --keep_going $(log_of build) "$@"
     built=$?
 fi
-if [ $targets -eq 1 ]; then
+if [ $targets -eq 1 ] && [ "$mode" != apps ]; then
     # The in-app SwiftProtobuf flag records the configuration it was reached
     # in (foundation/defs.bzl, _json_value; Bazel 8 hands a transition some
     # native options as objects of their own): the Mac Storybook, and an app
@@ -310,9 +325,12 @@ if [ "$mode" = package ]; then
     ls -l "$out"
     exit 0
 fi
-[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || [ "$mode" = headful ] || exit $built
+[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || [ "$mode" = headful ] || [ "$mode" = apps ] || exit $built
 start=$SECONDS
 results=()
+[ "$mode" != apps ] || results+=($built)
+# apps: straight to the apps tested elsewhere, at the end.
+if [ "$mode" != apps ]; then
 # The committed version, the same in every place it is written, and the next
 # release one (AGENTS.md, Versions).
 swift "$root/tools/ci/bump_version.swift" --check
@@ -711,6 +729,12 @@ if [ "$mode" = all ] || [ "$mode" = pr ]; then
     for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
     exit 0
 fi
+fi
+# tests: nothing more, those apps being another run of this script (apps).
+if [ "$collect" = 0 ]; then
+    for result in "${results[@]}"; do [ "$result" -ne 0 ] && exit "$result"; done
+    exit 0
+fi
 # The apps tested elsewhere, on the other GitHub machines: the workflow
 # uploads each folder as an artifact. A run clears only the platforms it
 # builds: the release job builds the Apple apps, then the Windows ones, and
@@ -907,4 +931,4 @@ exit 0
 '
 
 cd "$ROOT/examples"
-exec bash -c "$steps" container_build "$ROOT" "$mode" "$out" "$platforms" "$@"
+exec bash -c "$steps" container_build "$ROOT" "$mode" "$out" "$platforms" "$collect" "$@"
