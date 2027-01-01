@@ -179,8 +179,8 @@ struct NodeView: View, Equatable {
         } else if nodeParam("native") == "groupbox" {
             // The core's GroupBox: the system's, from its parts.
             NativeGroupBox(pnode: pnode, send: send)
-        } else if nodeParam("native") == "controlgroup" {
-            // The core's ControlGroup: the system's, from its buttons.
+        } else if nodeParam("native") == "controlgroup" || nodeParam("native") == "controlgroupmenu" {
+            // The core's ControlGroup: the system's, from its controls.
             NativeControlGroup(pnode: pnode, send: send)
         } else {
             kindContent
@@ -1056,16 +1056,23 @@ struct NativeGroupBox: View {
     }
 }
 
-/// The core's ControlGroup, as the system's: what its buttons say is on its
-/// node ("cgItems", as a menu's; "cgOn", which toggles are on), what each
-/// does is the tap of the segment drawn in its place.
+/// The core's ControlGroup. The labels and toggle values are on its node.
+/// Each button has a tap and each menu has its own rows and event.
 struct NativeControlGroup: View {
     let pnode: PatchedNode
     let send: (String, String) -> Void
 
-    private static func taps(in node: PatchedNode) -> [String?] {
-        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) { return [tap(in: node)] }
-        return node.children.flatMap { taps(in: $0) }
+    private enum Segment {
+        case button(String?)
+        case menu(IsoFlat_Node)
+    }
+
+    private static func segments(in node: PatchedNode) -> [Segment] {
+        if node.flat.params.contains(where: { $0.key == "part" && $0.value == "segment" }) {
+            return [.button(tap(in: node))]
+        }
+        if node.flat.kind == .hostview, node.flat.view == "menu" { return [.menu(node.flat)] }
+        return node.children.flatMap { segments(in: $0) }
     }
 
     private static func tap(in node: PatchedNode) -> String? {
@@ -1077,11 +1084,15 @@ struct NativeControlGroup: View {
     var body: some View {
         let items = RowAction.parse(param("cgItems"))
         let on = (param("cgOn") ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-        let taps = Self.taps(in: pnode)
+        let controls = Self.segments(in: pnode)
         ControlGroup {
             ForEach(items.indices, id: \.self) { at in
-                let press: () -> Void = { if at < taps.count, let tap = taps[at] { send(tap, "") } }
-                if at < on.count, !on[at].isEmpty {
+                let press: () -> Void = {
+                    if at < controls.count, case .button(let tap?) = controls[at] { send(tap, "") }
+                }
+                if at < controls.count, case .menu(let menu) = controls[at] {
+                    items[at].tinted(Menu { MenuItems(node: menu, send: send) } label: { items[at].label })
+                } else if at < on.count, !on[at].isEmpty {
                     items[at].tinted(Toggle(isOn: Binding(get: { on[at] == "1" }, set: { _ in press() })) { items[at].label })
                 } else {
                     items[at].button(press)
@@ -1556,10 +1567,15 @@ struct MenuRows: View {
         }
     }
 
-    @ViewBuilder private func item(_ index: Int, on: Bool?) -> some View {
+    @ViewBuilder private func item(_ index: Int, on: Bool?, switchStyle: Bool) -> some View {
         if items.indices.contains(index) {
             if let on {
-                items[index].tinted(Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label })
+                let toggle = Toggle(isOn: Binding(get: { on }, set: { _ in choose(index) })) { items[index].label }
+                if switchStyle {
+                    items[index].tinted(toggle.toggleStyle(.switch))
+                } else {
+                    items[index].tinted(toggle)
+                }
             } else {
                 items[index].button { choose(index) }
             }
@@ -1569,8 +1585,8 @@ struct MenuRows: View {
     private func rows(_ rows: [MenuGroup.Row]) -> some View {
         ForEach(rows.indices, id: \.self) { at in
             switch rows[at] {
-            case .item(let index, let on):
-                item(index, on: on)
+            case .item(let index, let on, let switchStyle):
+                item(index, on: on, switchStyle: switchStyle)
             case .together(let together, let how):
                 let group = ControlGroup { AnyView(self.rows(together)) }
                 if how == "2", #available(iOS 17.0, macOS 14.0, tvOS 17.0, *) {
@@ -1592,7 +1608,7 @@ struct MenuRows: View {
 struct MenuGroup {
     enum Row {
         /// A button, by its index among the menu's; on or off, or neither.
-        case item(Int, on: Bool?)
+        case item(Int, on: Bool?, switchStyle: Bool = false)
         case menu(title: String, symbol: String, [MenuGroup])
         /// A `ControlGroup`'s buttons and menus: with their titles ("0"),
         /// symbols alone ("1"), or as a palette ("2").
@@ -1628,7 +1644,9 @@ struct MenuGroup {
             at += 1
             switch field(0) {
             case "i":
-                if let index = Int(field(1)) { add(.item(index, on: part.count > 2 ? field(2) == "1" : nil)) }
+                if let index = Int(field(1)) {
+                    add(.item(index, on: part.count > 2 ? field(2) == "1" : nil, switchStyle: field(3) == "switch"))
+                }
             case "t":
                 left = Int(field(1)) ?? 0
                 out[out.count - 1].rows.append(.together([], how: field(2)))

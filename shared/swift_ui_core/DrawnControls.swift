@@ -75,21 +75,21 @@ struct DrawnPopUpList {
             VStack(alignment: .leading, spacing: 0) {
                 if let layout {
                     let menu = submenu(of: layout)
-                    if let menu, case .open(let title, _) = layout[menu] {
-                        row(Row(title: title), mark: "\u{2039}") { inside.removeLast() } // ‹
+                    if let menu, case .open(let submenu) = layout[menu] {
+                        row(Row(title: submenu.title), mark: "\u{2039}") { inside.removeLast() } // ‹
                         Divider()
                     }
                     ForEach(lines(of: layout, in: menu), id: \.at) { line in
                         let at = line.at
                         switch line.part {
-                        case .item(let index, let on): item(index, on: on ?? false)
+                        case .item(let index, let on, _): item(index, on: on ?? false)
                         case .together(_, let how): together(line.together, how)
                         case .line: Divider()
                         case .heading(let title):
                             Text(title).font(.footnote).foregroundColor(.secondary)
                                 .padding(.horizontal, 14).padding(.top, 8)
-                        case .open(let title, let symbol):
-                            row(Row(title: title, symbol: symbol ?? ""), mark: "\u{203A}") { inside.append(at) } // ›
+                        case .open(let submenu):
+                            row(Row(title: submenu.title, symbol: submenu.symbol ?? ""), mark: "\u{203A}") { inside.append(at) } // ›
                         case .close: EmptyView()
                         }
                     }
@@ -139,10 +139,10 @@ struct DrawnPopUpList {
             HStack(spacing: 0) {
                 ForEach(lines[line], id: \.at) { at, part in
                     switch part {
-                    case .item(let index, let on) where rows.indices.contains(index):
+                    case .item(let index, let on, _) where rows.indices.contains(index):
                         cell(rows[index], on: on ?? false, how) { open = false; onSelect(index) }
-                    case .open(let title, let symbol):
-                        cell(Row(title: title, symbol: symbol ?? ""), on: false, how) { inside.append(at) }
+                    case .open(let submenu):
+                        cell(Row(title: submenu.title, symbol: submenu.symbol ?? ""), on: false, how) { inside.append(at) }
                     default: EmptyView()
                     }
                 }

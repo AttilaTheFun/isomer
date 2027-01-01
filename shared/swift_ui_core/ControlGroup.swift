@@ -350,9 +350,17 @@ extension ControlGroup: _PrimitiveView {
         collectRowActions(controls, ctx: &sub, into: &menu)
         runtime.labelStyleStack = labels
         let segments = menu.segments
-        // Hosts with the system's own make it from its buttons: what they
-        // say is here, what each does on the segment of the same place.
-        let native = segments.allSatisfy(\.isButton)
+        // One label per segment. A menu contributes its own label, even
+        // when it contains several actions or another menu.
+        let plain = segments.allSatisfy(\.isButton)
+        let faces = plain ? menu.items : segments.map { segment -> RowActionItem in
+            switch segment {
+            case .button(let index, _): menu.items[index]
+            case .menu(let submenu, _):
+                RowActionItem(title: submenu.title, symbol: submenu.symbol, role: nil,
+                              tint: submenu.tint, disabled: submenu.disabled, action: {})
+            }
+        }
         // Off, it is dimmed whole, and not its buttons once more.
         let allOff = !ctx.env.isEnabled
         if allOff {
@@ -369,9 +377,10 @@ extension ControlGroup: _PrimitiveView {
         .background(ControlGroupMetrics.fill, in: Capsule())
         .opacity(allOff ? 0.5 : 1)
         .frame(height: ControlGroupMetrics.height, alignment: .top)
-        guard native else { return buildNode(view: row, ctx: &sub) }
+        // An older host still draws the row for groups with menus. Its
+        // native group only knows how to route taps, not menu choices.
         return buildNode(view: row._hostRole(
-            "controlgroup", ("cgItems", encodeRowActions(menu.items)),
+            plain ? "controlgroup" : "controlgroupmenu", ("cgItems", encodeRowActions(faces)),
             ("cgOn", segments.map { $0.isOn.map { $0 ? "1" : "0" } ?? "" }.joined(separator: "\n")),
             ("cgOff", allOff ? "1" : "")), ctx: &sub)
     }
@@ -417,8 +426,12 @@ private struct _ControlSegment: View {
             ._switchedOff(item.disabled)
             .accessibilityLabel(item.title)
             ._hostPart("segment")
-        case .menu(let title, let symbol, let parts):
-            Menu { _MenuParts(menu: menu, parts: parts) } label: { face(title, symbol, off: allOff) }.disabled(allOff)
+        case .menu(let submenu, let parts):
+            Menu { _MenuParts(menu: menu, parts: parts) } label: {
+                face(submenu.title, submenu.symbol, off: submenu.disabled)
+            }
+            .tint(submenu.tint)
+            .disabled(allOff || submenu.disabled)
         }
     }
 }
@@ -448,14 +461,19 @@ private struct _MenuParts: View {
         let top = MenuContents.parts(of: parts)
         ForEach(top.indices, id: \.self) { at in
             switch top[at].part {
-            case .item(let index, on: let on?):
-                Toggle(isOn: Binding(get: { on }, set: { _ in menu.items[index].action() })) { label(menu.items[index].title, menu.items[index].symbol) }
-                    .disabled(menu.items[index].disabled)
-            case .item(let index, on: nil):
+            case .item(let index, on: let on?, let switchStyle):
+                let toggle = Toggle(isOn: Binding(get: { on }, set: { _ in menu.items[index].action() })) {
+                    label(menu.items[index].title, menu.items[index].symbol)
+                }.tint(menu.items[index].tint).disabled(menu.items[index].disabled)
+                if switchStyle { toggle.toggleStyle(.switch) } else { toggle.toggleStyle(.automatic) }
+            case .item(let index, on: nil, _):
                 Button(role: menu.items[index].role, action: menu.items[index].action) { label(menu.items[index].title, menu.items[index].symbol) }
+                    .tint(menu.items[index].tint)
                     .disabled(menu.items[index].disabled)
-            case .open(let title, let symbol):
-                AnyView(Menu { _MenuParts(menu: menu, parts: MenuContents.inside(parts, at: top[at].at)) } label: { label(title, symbol) })
+            case .open(let submenu):
+                AnyView(Menu { _MenuParts(menu: menu, parts: MenuContents.inside(parts, at: top[at].at)) } label: {
+                    label(submenu.title, submenu.symbol)
+                }.tint(submenu.tint))
             case .line: Divider()
             case .heading(let title): Text(title)
             case .close, .together: EmptyView()
