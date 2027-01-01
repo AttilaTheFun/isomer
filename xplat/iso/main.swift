@@ -71,7 +71,7 @@
 import Foundation
 import IsomerGRPCTransport
 import IsomerRemote
-import IsomerServing
+@_spi(IsomerLaunching) import IsomerServing
 import IsomerWebSocketTransport
 import IsomerWire
 import SwiftProtobuf
@@ -165,7 +165,7 @@ func reachableURL(_ name: String, _ application: Application) throws -> String {
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = log
     process.standardError = log
-    try process.run()
+    try process.runHearingSignals()
     try String(process.processIdentifier).write(to: files.pid, atomically: true, encoding: .utf8)
     // Until it listens.
     for _ in 0..<200 {
@@ -255,7 +255,7 @@ func ensureHub() async -> Bool {
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = log
     process.standardError = log
-    do { try process.run() } catch { fail("can't start a hub: \(error)") }
+    do { try process.runHearingSignals() } catch { fail("can't start a hub: \(error)") }
     try? String(process.processIdentifier).write(to: files.pid, atomically: true, encoding: .utf8)
     for _ in 0..<100 {
         if await attachedApps() != nil {
@@ -639,7 +639,7 @@ func launch(_ arguments: [String]) async throws {
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = log
     process.standardError = log
-    try process.run()
+    try process.runHearingSignals()
     try String(process.processIdentifier).write(to: files.pid, atomically: true, encoding: .utf8)
     let deadline = Date().addingTimeInterval(120)
     while Date() < deadline {

@@ -27,7 +27,7 @@ import Foundation
 import IsomerProcessTransport
 import IsomerRemote
 #endif
-import IsomerServing
+@_spi(IsomerLaunching) import IsomerServing
 import IsomerWebSocketTransport
 import IsomerWire
 
@@ -240,7 +240,7 @@ public final class HeadlessApp: @unchecked Sendable {
             .merging(environment) { $1 }
             .merging(["ISO_DRIVE_LISTEN": "unix:" + socket, "ISO_HEADLESS_PROTOCOL": "serve"]) { $1 }
         process.standardInput = FileHandle.nullDevice
-        try process.run()
+        try process.runHearingSignals()
         let deadline = Date().addingTimeInterval(30)
         while !FileManager.default.fileExists(atPath: socket) {
             guard process.isRunning else {
@@ -423,7 +423,7 @@ public final class HeadlessApp: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: requests, withIntermediateDirectories: true)
         process.environment = ProcessInfo.processInfo.environment.merging(
             ["ISOMER_LAUNCHER_REQUESTS": requests.path, "ISOMER_FRESH": fresh ? "1" : "0"]) { $1 }
-        try process.run()
+        try process.runHearingSignals()
         return (process, requests)
     }
     #endif
