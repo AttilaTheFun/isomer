@@ -4,7 +4,8 @@
 # host). The binary exits non-zero on any golden mismatch.
 set -euo pipefail
 
-BIN="${TEST_SRCDIR}/${TEST_WORKSPACE}/tests/renderer/mock_renderer_check"
+# (A build step names it: no runfiles there.)
+BIN="${MOCK_RENDERER_CHECK:-${TEST_SRCDIR:-}/${TEST_WORKSPACE:-}/tests/renderer/mock_renderer_check}"
 
 # On a Linux host the swift.org toolchain links the Swift stdlib .so files with a
 # runfiles-relative RUNPATH that doesn't resolve under `bazel test`, so point

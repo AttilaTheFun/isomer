@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
             val shown = remember { mutableStateOf<UNode?>(null) }
             // The width it is given, in points; null, the window's.
             val side = remember { mutableStateOf<Int?>(null) }
+            val picture = remember { mutableStateOf<PictureCase?>(null) }
+            val corner = remember { arrayOf(Offset.Zero) }
             val sent = remember { ArrayList<String>() }
             val events = remember { IsoEvents().apply { sink = { id, value -> sent += "$id=${if (value.toDoubleOrNull() != null) "number" else value.substringBefore(':')}" } } }
             val center = remember { arrayOf(Offset.Zero) }
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
                 Box(if (wide == null) Modifier else Modifier.requiredWidth(wide.dp), contentAlignment = Alignment.Center) {
                     shown.value?.let { key(it) { IsoRoot(it, events) } }
                 }
+                picture.value?.let { key(it) { PicturePlace(it, events) { at -> corner[0] = at } } }
             }
             LaunchedEffect(Unit) {
                 val density = resources.displayMetrics.density
@@ -114,6 +117,19 @@ class MainActivity : ComponentActivity() {
                     if (live["sidebar"] != (if (width < 700) 0 else 1)) wrong += "split at $width: ${live["sidebar"]} sidebar(s)"
                 }
                 side.value = null
+                // How large a picture is in each kind of place, against SwiftUI.
+                shown.value = null
+                val pictures = pictureCases(this@MainActivity)
+                repeat(100) { if (!picturesAreIn()) frames() }
+                var misplaced = 0
+                for (case in pictures) {
+                    picture.value = case
+                    frames()
+                    pictureFault(case, window.decorView, corner[0], density)?.let { wrong += it; misplaced += 1 }
+                }
+                picture.value = null
+                say("pictures: ${pictures.size} compared, $misplaced wrong")
+                if (pictures.size < 80) wrong += "only ${pictures.size} pictures"
                 val textColors = textColorFaults()
                 say("coloured text: ${textColors.ifEmpty { "as it should be" }}")
                 wrong += textColors

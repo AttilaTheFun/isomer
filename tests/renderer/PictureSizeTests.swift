@@ -1,6 +1,12 @@
 // How large a picture is and where it is drawn, in each kind of place, against
 // what SwiftUI answered on iOS 27.2 for the same views (a picture twice as wide
 // as high, beside a word 16 by 20.33 points).
+//
+// The web's renderer and Android's lay the same views out themselves: given
+// `--picture-pages <file>`, this writes each as they get it, a line each
+// (place|mode|size|width|height|the picture's x y width height|its bytes in
+// base64), for their tests (examples/isomer/tests/picture_sizes and
+// android_gestures).
 import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
@@ -54,7 +60,7 @@ private let places = [
 ]
 
 @MainActor
-func checkPictureSizes(_ mock: MockRenderer) {
+func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
     let runtime = Runtime.shared
     struct Shown: View {
         let mode: Mode, picture: String
@@ -104,7 +110,7 @@ func checkPictureSizes(_ mock: MockRenderer) {
         guard let rect else { return false }
         return zip([rect.minX, rect.minY, rect.width, rect.height], wanted).allSatisfy { abs(Double($0) - $1) < 0.2 }
     }
-    var pages: [(place: Place, mode: Mode, big: Bool, bytes: [UInt8])] = []
+    var pages = ""
     for big in [false, true] {
         host.imageSize = big ? CGSize(width: 400, height: 200) : CGSize(width: 40, height: 20)
         for place in places {
@@ -115,7 +121,9 @@ func checkPictureSizes(_ mock: MockRenderer) {
                 let tree = show(Placed(place: place.name, mode: mode, picture: big ? "big" : "small"), width: place.width, height: place.height)
                 let wanted = big ? place.big[at] ?? place.small[at] : place.small[at]
                 let bytes = FlatTreeEncoder().encode(root: tree)
-                pages.append((place, mode, big, bytes))
+                let asked: [String] = [place.name, mode.rawValue, big ? "big" : "small", String(place.width), String(place.height)]
+                let placed = wanted.map { String($0) }.joined(separator: " ")
+                pages += (asked + [placed, Data(bytes).base64EncodedString()]).joined(separator: "|") + "\n"
                 let wire = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
                 for (how, root) in [("here", tree), ("over the wire", wire)] {
                     drawn = [:]
@@ -134,17 +142,23 @@ func checkPictureSizes(_ mock: MockRenderer) {
         }
     }
 
-//HACK
-    if let out = ProcessInfo.processInfo.environment["PICTURE_PAGES"] {
-        var lines = ""
-        for page in pages {
-            let at = Mode.allCases.firstIndex(of: page.mode)!
-            let wanted = page.big ? page.place.big[at] ?? page.place.small[at] : page.place.small[at]
-            lines += "\(page.place.name)|\(page.mode.rawValue)|\(page.big ? "big" : "small")|\(page.place.width)|\(page.place.height)|\(wanted)|\(page.place.word?[at] ?? [])|\(Data(page.bytes).base64EncodedString())\n"
-        }
-        try! lines.write(toFile: out, atomically: true, encoding: .utf8)
+    if let file {
+        do { try pages.write(toFile: file, atomically: true, encoding: .utf8) } catch { expect(false, "\(error)") }
+        return
     }
-//ENDHACK
+
+    // A picture of two pixels to a point is half as large of its own.
+    host.imageSize = CGSize(width: 40, height: 20)
+    let address = URL(string: "https://example.invalid/a.png")
+    for image in [AnyView(AsyncImage(url: address, scale: 2)),
+                  AnyView(AsyncImage(url: address, scale: 2) { $0.resizable().scaledToFill().fixedSize() } placeholder: { Color.clear })] {
+        let tree = show(image, width: 100, height: 100)
+        for root in [tree, FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: tree))] {
+            drawn = [:]
+            runtime.drawTree(root: root)
+            expect(near(drawn[address!.absoluteString]?.dest, [40, 45, 20, 10]), "a picture's scale is its pixels to a point (\(drawn))")
+        }
+    }
     // A frame around it has its own alignment.
     _ = show(Image("picture").resizable().scaledToFit().frame(width: 100, height: 100, alignment: .top), width: 100, height: 100)
     runtime.drawTree(root: mock.lastTree!)

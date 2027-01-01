@@ -5110,6 +5110,10 @@ struct Main {
         // against the casts it replaced.
         _verifyViewKinds = true
         if CommandLine.arguments.contains("--page-frames") { return printPageFrames(mock) }
+        if let at = CommandLine.arguments.firstIndex(of: "--picture-pages"), at + 1 < CommandLine.arguments.count {
+            checkPictureSizes(mock, writing: CommandLine.arguments[at + 1])
+            exit(failures == 0 ? 0 : 1)
+        }
         Runtime.shared.installRootView { ToggleScreen() }
         Runtime.shared.start(host: StubHost(), width: 320, height: 480)
 
