@@ -126,21 +126,15 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     private var imageClips: [(depth: Int, clip: RoundedImageClip)] = []
 
     // Host-rasterized textures (text runs, gradients, shadows, images,
-    // paths), by what they are of, each with the frame that last drew it.
-    // Beyond the budget the least recently drawn go, never one this frame
-    // drew: a frame of more rasters than the budget keeps them all (the
-    // cache over budget until a later frame needs less), where evicting in
-    // the order they were made had such a frame rasterize every one again,
-    // every frame.
+    // paths), by what they are of (RasterCache.swift): at most 512 of them,
+    // and 128 MB, which two 4,000 by 4,000 pictures are.
     private struct ScaledRasterKey: Hashable {
         let content: RasterKey
         let scale: Double
     }
-    private var rasterCache: [ScaledRasterKey: CachedRaster] = [:]
+    private var rasterCache = RasterCache<ScaledRasterKey, CachedRaster>(most: 512, mostBytes: 128 << 20)
     /// The surface's device the cache's textures are from.
     private var deviceGeneration = 0
-    private let rasterBudget = 512
-    private var frameNumber = 0
     #if os(Android)
     private var symbolWindowPhase: Int?
     #endif
@@ -168,7 +162,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         capsules.removeAll(keepingCapacity: true)
         windowColor = nil
         #endif
-        frameNumber &+= 1
+        rasterCache.beginFrame()
         #if os(Android)
         symbolWindowPhase = nil
         #endif
@@ -176,7 +170,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         // a GL context that's gone, so not destroyed), made again as drawn.
         if surface.deviceGeneration != deviceGeneration {
             deviceGeneration = surface.deviceGeneration
-            rasterCache = [:]
+            rasterCache.removeAll()
             #if canImport(SwiftMap)
             mapStates.removeAll()
             #endif
@@ -585,7 +579,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
                 let role = segmented ? "segment" : "button"
                 return "{\"kind\":\"text\",\"label\":\"\(role)\"\(style),\"text\":\"\(jsonEscapedGPU(text))\",\"size\":\(fontSize),\"weight\":\(weight)"
                     + ",\"wrap\":\(rect.width),\"r\":1,\"g\":1,\"b\":1,\"a\":1}"
-            }), let mask = rasterCache[ScaledRasterKey(content: maskKey, scale: scale)]?.coverage {
+            }), let mask = rasterCache.use(ScaledRasterKey(content: maskKey, scale: scale))?.coverage {
                 let w = Double(texture.width) / scale, h = Double(texture.height) / scale
                 if w <= rect.width + 2, h <= rect.height + 1 {
                     let origin = CGPoint(x: rect.minX, y: rect.minY + max(0, (rect.height - h) / 2))
@@ -796,7 +790,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
         func rasterize() -> RasterTexture? {
             let rgba = outline.raster(side: side, bold: bold, color: color)
             guard let made = surface.upload(width: side, height: side, rgba: rgba) else { return nil }
-            keepRaster(made, key: key)
+            keepRaster(CachedRaster(texture: made), key: key)
             return made
         }
         guard let texture = cachedRaster(key) ?? rasterize() else { return true }
@@ -885,7 +879,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
                 rgba[i * 4 + 3] = UInt8(min(255, max(0, (a * 255).rounded())))
             }
             guard let made = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
-            keepRaster(made, key: key)
+            keepRaster(CachedRaster(texture: made), key: key)
             return made
         }
         guard let texture = cachedRaster(key) ?? rasterizePath() else { return }
@@ -926,36 +920,25 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
             }
         }
         guard let texture = surface.upload(width: width, height: height, rgba: rgba) else { return nil }
-        keepRaster(texture, key: key)
         #if os(iOS)
-        if case .labelMask = key {
-            rasterCache[ScaledRasterKey(content: key, scale: surface.displayScale)]?.coverage = .init(rgba)
-        }
+        var raster = CachedRaster(texture: texture)
+        if case .labelMask = key { raster.coverage = .init(rgba) }
+        keepRaster(raster, key: key)
+        #else
+        keepRaster(CachedRaster(texture: texture), key: key)
         #endif
         return texture
     }
 
     /// A cached raster's texture, marked as drawn this frame.
     private func cachedRaster(_ key: RasterKey) -> RasterTexture? {
-        let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
-        guard let index = rasterCache.index(forKey: scaled) else { return nil }
-        rasterCache.values[index].lastUsed = frameNumber
-        return rasterCache.values[index].texture
+        rasterCache.use(ScaledRasterKey(content: key, scale: surface.displayScale))?.texture
     }
 
-    /// Caches a raster's texture. Beyond the budget, evicts the least
-    /// recently drawn down to three quarters of it (so a run of misses
-    /// doesn't sort the cache for each), sparing what this frame drew.
-    private func keepRaster(_ texture: RasterTexture, key: RasterKey) {
+    private func keepRaster(_ raster: CachedRaster, key: RasterKey) {
         let scaled = ScaledRasterKey(content: key, scale: surface.displayScale)
-        rasterCache[scaled] = CachedRaster(texture: texture, lastUsed: frameNumber)
-        guard rasterCache.count > rasterBudget else { return }
-        let stale = rasterCache.filter { $0.value.lastUsed != frameNumber }
-            .sorted { $0.value.lastUsed < $1.value.lastUsed }
-        for (key, entry) in stale.prefix(rasterCache.count - rasterBudget * 3 / 4) {
-            rasterCache.removeValue(forKey: key)
-            surface.discard(entry.texture)
-        }
+        let size = raster.texture.width * raster.texture.height * 4
+        for old in rasterCache.keep(raster, bytes: size, for: scaled) { surface.discard(old.texture) }
     }
 
     private func imageSpec(_ source: String, isRemote: Bool) -> String {
@@ -1049,7 +1032,15 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
     public func hostValue(_ key: String) -> String? { services.hostValue(key) }
     public func hostRequest(_ key: String, _ value: String) async -> String? { await services.hostRequest(key, value) }
     public func captureScreenshot() async -> [UInt8]? { await services.captureScreenshot() }
-    public func registerImage(_ source: String, bytes: [UInt8]) { services.registerImage(source, bytes: bytes) }
+    /// The source's textures go with the picture they were made of: another
+    /// may take its place, or none (an app let go of it).
+    public func registerImage(_ source: String, bytes: [UInt8]) {
+        let gone = rasterCache.removeAll { raster in
+            if case .image(source, _, _) = raster.content { true } else { false }
+        }
+        for raster in gone { surface.discard(raster.texture) }
+        services.registerImage(source, bytes: bytes)
+    }
 
     // MARK: - SwiftMap tile scenes (the `Map` view's host renderer)
 
@@ -1329,7 +1320,6 @@ private enum RasterKey: Hashable {
 
 private struct CachedRaster {
     var texture: RasterTexture
-    var lastUsed: Int
     #if os(iOS)
     var coverage: MetalRenderer.CapsuleGroup.Coverage?
     #endif

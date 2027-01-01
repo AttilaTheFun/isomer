@@ -119,6 +119,7 @@ struct LinuxHostBridge: HostBridge, SymbolOutlining {
     /// A picture an app decoded through ImageIO, its bytes at its first draw.
     func registerImage(_ source: String, bytes: [UInt8]) {
         withUTF8Pointer(source) { ptr, length in
+            if bytes.isEmpty { return iso_forget_image(ptr, length) }
             bytes.withUnsafeBufferPointer { iso_register_image(ptr, length, $0.baseAddress, Int32($0.count)) }
         }
     }
@@ -341,6 +342,15 @@ package func linuxMakeHost() -> HostBridge {
     return renderer
 }
 
+/// An ImageIO picture goes from `host`, its bytes and its texture, with the
+/// app's last reference to it: on any thread, while both are the main one's.
+private func releasePictures(from host: HostBridge) {
+    nonisolated(unsafe) let host = host
+    _ImageIOHost.release = { source in
+        DispatchQueue.main.async { host.registerImage(source, bytes: []) }
+    }
+}
+
 /// Owns the native window and the render loop. `@main` on Linux calls
 /// `LinuxApp.run()` after installing the app (see `App.main()`).
 enum LinuxApp {
@@ -376,14 +386,11 @@ enum LinuxApp {
         var height: Double = 0
         iso_window_size(&width, &height)
 
-        // An ImageIO picture's last reference may go on any thread; its
-        // texture is the main thread's.
-        _ImageIOHost.release = { source in
-            DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
-        }
+        let host = linuxMakeHost()
+        releasePictures(from: host)
         MainActor.assumeIsolated {
             Runtime.shared.setSystemColorScheme(dark: iso_bridge_dark() != 0)
-            Runtime.shared.start(host: linuxMakeHost(), width: width, height: height)
+            Runtime.shared.start(host: host, width: width, height: height)
         }
         _isoDriveAttach("Linux", "OpenGL")
         isoWatchMainQueue()

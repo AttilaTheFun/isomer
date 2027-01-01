@@ -21,7 +21,7 @@ swift_library(
         "TreeTextInput.swift",
         "TreePaintRaster.swift",
         "//apple/libraries/gpu_tree_view:metal_surface",
-        "//shared/renderers:MetalRenderer.swift",
+        "//shared/renderers:gpu_srcs",
     ],
     copts = [
         "-DISOMER_GPU_RENDERER_MODULE",

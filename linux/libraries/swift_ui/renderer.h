@@ -110,10 +110,6 @@ void iso_pop_transform(void);
 // Image support. `iso_image_info` returns 0 = loading, 1 = ready, 2 = failed.
 int iso_image_info(const char* source, int source_len, int is_remote,
                    double* out_width, double* out_height);
-void iso_draw_image(const char* source, int source_len, int is_remote,
-                    double dest_x, double dest_y, double dest_w, double dest_h,
-                    double clip_x, double clip_y, double clip_w, double clip_h,
-                    double corner_radius, double opacity);
 
 // --- Text input ---------------------------------------------------------
 

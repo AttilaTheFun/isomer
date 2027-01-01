@@ -36,6 +36,7 @@ struct WindowsHostBridge: HostBridge, SymbolOutlining {
     /// A picture an app decoded through ImageIO, its bytes at its first draw.
     func registerImage(_ source: String, bytes: [UInt8]) {
         withUTF8Pointer(source) { ptr, length in
+            if bytes.isEmpty { return iso_forget_image(ptr, length) }
             bytes.withUnsafeBufferPointer { iso_register_image(ptr, length, $0.baseAddress, Int32($0.count)) }
         }
     }
@@ -294,6 +295,15 @@ package func windowsMakeHost() -> HostBridge {
     return renderer
 }
 
+/// An ImageIO picture goes from `host`, its bytes and its texture, with the
+/// app's last reference to it: on any thread, while both are the main one's.
+private func releasePictures(from host: HostBridge) {
+    nonisolated(unsafe) let host = host
+    _ImageIOHost.release = { source in
+        DispatchQueue.main.async { host.registerImage(source, bytes: []) }
+    }
+}
+
 func windowsResized(width: Double, height: Double) {
     MainActor.assumeIsolated { Runtime.shared.resize(width: width, height: height) }
 }
@@ -328,12 +338,8 @@ enum WindowsApp {
         var height: Double = 0
         iso_window_size(&width, &height)
 
-        // An ImageIO picture's last reference may go on any thread; its
-        // bytes are the main thread's.
-        _ImageIOHost.release = { source in
-            DispatchQueue.main.async { withUTF8Pointer(source) { iso_forget_image($0, $1) } }
-        }
         let host = windowsMakeHost()
+        releasePictures(from: host)
         windowsRenderFrame {
             MainActor.assumeIsolated { Runtime.shared.start(host: host, width: width, height: height) }
         }

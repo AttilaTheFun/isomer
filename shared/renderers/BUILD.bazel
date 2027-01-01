@@ -11,16 +11,28 @@ filegroup(
 # The GPU renderer (MetalRenderer.swift), a module of its own on each
 # platform with a GPU (IsomerGPURenderer, beside its SwiftUI): what a host
 # plugs in to draw.
-exports_files(["MetalRenderer.swift"])
+filegroup(
+    name = "gpu_srcs",
+    srcs = [
+        "MetalRenderer.swift",
+        "RasterCache.swift",
+    ],
+    visibility = ["//visibility:public"],
+)
 
-# The renderers minus MetalRenderer.swift (the only one that imports
-# Metal): what every platform's SwiftUI compiles. The wasm hot-reload demo binds SwiftUIRenderer and never draws,
+# For its test (//tests/renderer).
+exports_files(["RasterCache.swift"])
+
+# The renderers minus the GPU one (the only one that imports Metal): what every platform's SwiftUI compiles. The wasm hot-reload demo binds SwiftUIRenderer and never draws,
 # so it links this slim set and skips the whole GPU stack.
 filegroup(
     name = "srcs_no_gpu",
     srcs = glob(
         ["*.swift"],
-        exclude = ["MetalRenderer.swift"],
+        exclude = [
+            "MetalRenderer.swift",
+            "RasterCache.swift",
+        ],
     ),
     visibility = ["//visibility:public"],
 )

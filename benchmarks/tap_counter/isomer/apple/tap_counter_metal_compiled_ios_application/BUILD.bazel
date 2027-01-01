@@ -25,7 +25,7 @@ swift_library(
     srcs = [
         "MetalCompiledApp.swift",
         "@isomer//apple/libraries/gpu_tree_view:metal_surface",
-        "@isomer//shared/renderers:MetalRenderer.swift",
+        "@isomer//shared/renderers:gpu_srcs",
     ],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "TapCounterMetalHost",

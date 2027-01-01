@@ -40,7 +40,7 @@ swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
     srcs = [
-        "//shared/renderers:MetalRenderer.swift",
+        "//shared/renderers:gpu_srcs",
         "//shared/metal_renderer:scene",
         "CanvasRenderer.swift",
     ],

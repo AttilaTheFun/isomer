@@ -132,7 +132,7 @@ one_configuration(
 swift_library(
     name = "gpu_renderer",
     package_name = "isomer",
-    srcs = ["WindowRenderer.swift", "//shared/renderers:MetalRenderer.swift", "//shared/metal_renderer:window"],
+    srcs = ["WindowRenderer.swift", "//shared/renderers:gpu_srcs", "//shared/metal_renderer:window"],
     copts = ["-DISOMER_GPU_RENDERER_MODULE"],
     module_name = "IsomerGPURenderer",
     target_compatible_with = ["@platforms//os:linux"],

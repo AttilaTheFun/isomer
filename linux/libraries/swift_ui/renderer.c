@@ -61,12 +61,17 @@ typedef struct {
   long lastUsed; // frame stamp for eviction
 } TextEntry;
 
-// Cached image (bundled asset or decoded remote download). The straight-
-// alpha RGBA bytes are retained for iso_rasterize (the MetalRenderer
-// uploads its own textures from them).
+// A picture (a bundled asset, or bytes that came from the network or the app).
+// It is kept as it came, and its pixels (stb's, straight alpha) only until
+// iso_rasterize has handed them over, or for as long as they are among the
+// last ISO_MAX_DECODED bytes: the renderer that draws keeps its own texture,
+// and pixels asked for again are decoded again.
+#define ISO_MAX_DECODED (64 << 20)
 typedef struct {
   char *key;
-  GLuint tex;
+  char *path;              // a bundled asset's file
+  unsigned char *encoded;  // or the bytes that came
+  int len;
   unsigned char *rgba;
   int w, h;
   int status;    // 0 loading, 1 ready, 2 failed
@@ -125,6 +130,7 @@ typedef struct {
   int textCount, textCap;
   ImageEntry *images;
   int imageCount, imageCap;
+  size_t decoded;  // bytes of the images' pixels held
   long frame;
 
   TTF_Font *fonts[2][2][64];  // by monospaced, bold and px size
@@ -1117,35 +1123,63 @@ static ImageEntry *findImage(const char *key) {
   return NULL;
 }
 
-static ImageEntry *putImage(const char *key, GLuint tex, int w, int h, int status) {
+static void dropPixels(ImageEntry *e) {
+  if (!e->rgba) return;
+  stbi_image_free(e->rgba);
+  e->rgba = NULL;
+  g.decoded -= (size_t)e->w * e->h * 4;
+}
+
+static void dropImage(ImageEntry *e) {
+  dropPixels(e);
+  free(e->encoded);
+  free(e->path);
+  e->encoded = NULL;
+  e->path = NULL;
+  e->len = 0;
+}
+
+static ImageEntry *putImage(const char *key, int w, int h, int status) {
   ImageEntry *e = findImage(key);
-  if (!e) {
+  if (e) {
+    dropImage(e);
+  } else {
     if (g.imageCount >= g.imageCap) {
       g.imageCap = g.imageCap ? g.imageCap * 2 : 64;
       g.images = (ImageEntry *)realloc(g.images, g.imageCap * sizeof(ImageEntry));
     }
     e = &g.images[g.imageCount++];
+    memset(e, 0, sizeof(*e));
     e->key = dupstr(key, -1);
-    e->rgba = NULL;
   }
-  e->tex = tex;
   e->w = w;
   e->h = h;
   e->status = status;
   return e;
 }
 
-static GLuint texFromRGBA(unsigned char *pixels, int w, int h) {
-  GLuint tex;
-  glGenTextures(1, &tex);
-  glBindTexture(GL_TEXTURE_2D, tex);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-  glGenerateMipmap(GL_TEXTURE_2D);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  return tex;
+// The pixels decoded for `e`, held until they are handed over. Beyond the
+// limit, those of pictures nothing has drawn yet go first come, first gone.
+static void holdPixels(ImageEntry *e, unsigned char *px) {
+  e->rgba = px;
+  g.decoded += (size_t)e->w * e->h * 4;
+  for (int i = 0; i < g.imageCount && g.decoded > ISO_MAX_DECODED; i++)
+    if (&g.images[i] != e) dropPixels(&g.images[i]);
+}
+
+// A picture from its encoded bytes (taken over, freed with it): failed if
+// they don't decode.
+static void putEncodedImage(const char *key, unsigned char *bytes, int len) {
+  int w, h, ch;
+  unsigned char *px = len > 0 ? stbi_load_from_memory(bytes, len, &w, &h, &ch, 4) : NULL;
+  ImageEntry *e = putImage(key, px ? w : 0, px ? h : 0, px ? 1 : 2);
+  if (!px) {
+    free(bytes);
+    return;
+  }
+  e->encoded = bytes;
+  e->len = len;
+  holdPixels(e, px);
 }
 
 // Resolve a bundled asset name to a file path via the Bazel runfiles tree.
@@ -1205,13 +1239,12 @@ static int findAsset(const char *dir, const char *name, char *out, int outLen, i
   return found;
 }
 
-static unsigned char *loadAssetRGBA(const char *name, int *w, int *h) {
+static unsigned char *loadAssetRGBA(const char *name, char *path, size_t pathLen, int *w, int *h) {
   resolveRunfiles();
   if (!g_runfiles[0]) return NULL;
-  char path[4096] = {0};
   int best = 0;
   // Look only under the example app's assets to keep the walk small.
-  findAsset(g_runfiles, name, path, sizeof(path), &best);
+  findAsset(g_runfiles, name, path, pathLen, &best);
   if (!path[0]) return NULL;
   int n;
   unsigned char *px = stbi_load(path, w, h, &n, 4);
@@ -1230,45 +1263,26 @@ int iso_image_info(const char *source, int source_len, int is_remote,
     return s;
   }
   if (is_remote) {
-    putImage(key, 0, 0, 0, 0);  // loading; a download is kicked off by fetch path
+    putImage(key, 0, 0, 0);  // loading; a download is kicked off by fetch path
     iso_fetch_image(key);
     free(key);
     return 0;
   }
   int w = 0, h = 0;
-  unsigned char *px = loadAssetRGBA(key, &w, &h);
+  char path[4096] = {0};
+  unsigned char *px = loadAssetRGBA(key, path, sizeof(path), &w, &h);
   if (!px) {
-    putImage(key, 0, 0, 0, 2);
+    putImage(key, 0, 0, 2);
     free(key);
     return 2;
   }
-  GLuint tex = texFromRGBA(px, w, h);
-  ImageEntry *entry = putImage(key, tex, w, h, 1);
-  entry->rgba = px;  // retained for iso_rasterize (stb buffer, straight alpha)
+  ImageEntry *entry = putImage(key, w, h, 1);
+  entry->path = dupstr(path, -1);
+  holdPixels(entry, px);
   *out_width = w;
   *out_height = h;
   free(key);
   return 1;
-}
-
-void iso_draw_image(const char *source, int source_len, int is_remote,
-                    double dest_x, double dest_y, double dest_w, double dest_h,
-                    double clip_x, double clip_y, double clip_w, double clip_h,
-                    double corner_radius, double opacity) {
-  (void)is_remote;
-  char *key = dupstr(source, source_len);
-  ImageEntry *e = findImage(key);
-  free(key);
-  if (!e || e->status != 1 || !e->tex) return;
-
-  // Clip to the rounded destination clip rect (in screen points) for this draw.
-  iso_push_clip(clip_x, clip_y, clip_w, clip_h, corner_radius);
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, e->tex);
-  drawQuad(MODE_TEXTURE, dest_x, dest_y, dest_w, dest_h,
-           dest_x + dest_w / 2, dest_y + dest_h / 2, dest_w / 2, dest_h / 2, 0,
-           1, 1, 1, opacity);
-  iso_pop_clip();
 }
 
 // ---------------------------------------------------------------------------
@@ -1820,19 +1834,11 @@ int iso_drain_images(void) {
   for (int i = 0; i < n; i++) {
     DownloadedImage *d = &local[i];
     if (d->ok && d->bytes && d->len > 0) {
-      int w, h, ch;
-      unsigned char *px = stbi_load_from_memory(d->bytes, d->len, &w, &h, &ch, 4);
-      if (px) {
-        GLuint tex = texFromRGBA(px, w, h);
-        ImageEntry *e = putImage(d->key, tex, w, h, 1);
-        e->rgba = px;  // retained for iso_rasterize (straight alpha)
-      } else {
-        putImage(d->key, 0, 0, 0, 2);
-      }
+      putEncodedImage(d->key, d->bytes, d->len);
     } else {
-      putImage(d->key, 0, 0, 0, 2);
+      putImage(d->key, 0, 0, 2);
+      free(d->bytes);
     }
-    free(d->bytes);
     free(d->key);
   }
   return n;
@@ -1840,14 +1846,9 @@ int iso_drain_images(void) {
 
 void iso_register_image(const char *source, int source_len, const unsigned char *bytes, int len) {
   char *key = dupstr(source, source_len);
-  int w, h, ch;
-  unsigned char *px = len > 0 ? stbi_load_from_memory(bytes, len, &w, &h, &ch, 4) : NULL;
-  if (px) {
-    ImageEntry *e = putImage(key, texFromRGBA(px, w, h), w, h, 1);
-    e->rgba = px;  // retained for iso_rasterize (straight alpha)
-  } else {
-    putImage(key, 0, 0, 0, 2);
-  }
+  unsigned char *copy = len > 0 ? (unsigned char *)malloc(len) : NULL;
+  if (copy) memcpy(copy, bytes, len);
+  putEncodedImage(key, copy, copy ? len : 0);
   free(key);
 }
 
@@ -1856,8 +1857,7 @@ void iso_forget_image(const char *source, int source_len) {
   for (int i = 0; i < g.imageCount; i++) {
     ImageEntry *e = &g.images[i];
     if (strcmp(e->key, key) != 0) continue;
-    if (e->tex) glDeleteTextures(1, &e->tex);
-    if (e->rgba) stbi_image_free(e->rgba);
+    dropImage(e);
     free(e->key);
     g.images[i] = g.images[--g.imageCount];
     break;
@@ -1878,7 +1878,8 @@ static size_t g_rasterCap = 0;
 
 static unsigned char *rasterAlloc(int w, int h) {
   size_t need = 8 + (size_t)w * h * 4;
-  if (need > g_rasterCap) {
+  // (A large picture's room goes back with the next small raster.)
+  if (need > g_rasterCap || (g_rasterCap > (16 << 20) && need < g_rasterCap / 4)) {
     g_rasterBuf = (unsigned char *)realloc(g_rasterBuf, need);
     g_rasterCap = need;
   }
@@ -2181,7 +2182,18 @@ static int rasterImage(const char *spec, int *outLen) {
   if (!source) return 0;
   ImageEntry *e = findImage(source);
   free(source);
-  if (!e || e->status != 1 || !e->rgba) return 0;
+  if (!e || e->status != 1) return 0;
+  if (!e->rgba) {
+    int w, h, ch;
+    unsigned char *px = e->path ? stbi_load(e->path, &w, &h, &ch, 4)
+                                : stbi_load_from_memory(e->encoded, e->len, &w, &h, &ch, 4);
+    if (!px) return 0;
+    if (w != e->w || h != e->h) {  // (an asset's file, replaced)
+      stbi_image_free(px);
+      return 0;
+    }
+    holdPixels(e, px);
+  }
   unsigned char *dst = rasterAlloc(e->w, e->h);
   const unsigned char *src = e->rgba;
   for (size_t i = 0; i < (size_t)e->w * e->h; i++) {
@@ -2192,6 +2204,7 @@ static int rasterImage(const char *spec, int *outLen) {
     dst[i * 4 + 3] = src[i * 4 + 3];
   }
   *outLen = 8 + e->w * e->h * 4;
+  dropPixels(e);
   return 1;
 }
 
