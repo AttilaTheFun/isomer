@@ -530,7 +530,7 @@ extension AccessibilityDriver {
             heldMenu = menu
             return nil
         }
-        await press(window, location, seconds: 1)
+        await press(window, location) { await self.screen().wire != screen.wire }
         return await settle(after: screen).wire != screen.wire ? nil : "\(name) takes no long press"
     }
 
@@ -567,11 +567,13 @@ extension AccessibilityDriver {
         return nil
     }
 
-    /// The mouse pressed at `location` in `window` for `seconds` and let go:
-    /// events of the app's own queue (nothing moves on the Mac's screen),
+    /// The mouse pressed at `location` in `window` and let go once the press
+    /// has `changed` something: after a second, and five at most (a busy Mac's
+    /// app may take the press late, and a release right behind it ends it).
+    /// Events of the app's own queue (nothing moves on the Mac's screen),
     /// the app made active and the window key first, as a person's click
     /// would, so the press isn't taken as the click that activates it.
-    private func press(_ window: NSWindow, _ location: NSPoint, seconds: Double) async {
+    private func press(_ window: NSWindow, _ location: NSPoint, until changed: () async -> Bool) async {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         try? await Task.sleep(nanoseconds: 200_000_000)
@@ -581,7 +583,9 @@ extension AccessibilityDriver {
                                pressure: type == .leftMouseDown ? 1 : 0)
         }
         if let down = event(.leftMouseDown) { NSApp.postEvent(down, atStart: false) }
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline, !(await changed()) { try? await Task.sleep(nanoseconds: 100_000_000) }
         if let up = event(.leftMouseUp) { NSApp.postEvent(up, atStart: false) }
     }
 
