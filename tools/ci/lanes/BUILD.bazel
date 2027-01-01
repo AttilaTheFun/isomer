@@ -19,6 +19,7 @@ swift_library(
     name = "lanes_library",
     srcs = [
         "Checkouts.swift",
+        "Memory.swift",
         "Plan.swift",
         "Processes.swift",
         "PullRequestPlan.swift",
