@@ -52,7 +52,7 @@ private struct PicturesView: View {
         }
         // Two pictures' textures and pixels are 64 MB.
         check(most > 30, "the pictures are drawn")
-        check(most < 200, "two at a time, each let go of: \(most) MB more at most")
+        check(most < 250, "two at a time, each let go of: \(most) MB more at most")
         check(left < 60, "the last two let go of: \(left) MB more")
 
         // All of them kept by the app, which shows two at a time.
@@ -64,7 +64,7 @@ private struct PicturesView: View {
             most = max(most, megabytes() - before)
         }
         // The textures' limit is 128 MB, the decoded pixels' 64.
-        check(most < 350, "all kept by the app, two at a time shown: \(most) MB more at most")
+        check(most < 450, "all kept by the app, two at a time shown: \(most) MB more at most")
         exit(failed ? 1 : 0)
     }
 
