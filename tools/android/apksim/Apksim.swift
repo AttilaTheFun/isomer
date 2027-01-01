@@ -156,8 +156,18 @@ package func explained<T>(_ process: Process, log: String, _ work: () throws -> 
     } catch {
         // One that is ending writes its last lines.
         for _ in 0..<40 where process.isRunning { usleep(50_000) }
-        throw Failure("\(error); \(status(of: process)). \(log) ends:\n\(logTail(log, 60))")
+        throw Failure("\(error); \(status(of: process)). \(ending(of: log))")
     }
+}
+
+/// Why apksim ended, in its own words (`[apksim] exit 11: the main thread did
+/// not answer for …`, with that thread's stack), or the end of its log where
+/// it says nothing.
+package func ending(of log: String) -> String {
+    let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    guard let exit = lines.lastIndex(where: { $0.hasPrefix("[apksim] exit ") }) else { return "\(log) ends:\n\(logTail(log, 40))" }
+    return "\(log) says:\n\(lines[exit...].prefix(40).joined(separator: "\n"))"
 }
 
 /// The launcher: CI's image's, else `apksim` on PATH.
@@ -193,7 +203,7 @@ package func launchApp(_ apk: String, on launcher: String, log logPath: String) 
         } catch {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
-            let tail = logTail(logPath)
+            let tail = logTail(logPath), why = ending(of: logPath)
             let taken = tail.contains("Address already in use") || "\(error)".contains("another process holds the port")
             if taken, attempt < 3 {
                 let attemptPath = URL(fileURLWithPath: logPath).deletingPathExtension().path + "-attempt\(attempt).log"
@@ -202,7 +212,7 @@ package func launchApp(_ apk: String, on launcher: String, log logPath: String) 
                 try? files.moveItem(atPath: logPath, toPath: attemptPath)
                 continue
             }
-            throw Failure("the launch failed: \(error); \(status(of: process)). apksim.log ends:\n\(tail)")
+            throw Failure("the launch failed: \(error); \(status(of: process)). \(why)")
         }
     }
     throw Failure("apksim never launched")

@@ -390,6 +390,7 @@ ran "$picked"
 # all: the tests built, not run.
 # What the examples run is kept, for the check that no test is forgotten.
 example_tests=()
+on_time() { (renice -n 0 -p "$BASHPID" > /dev/null 2>&1 || true; "$@"); }
 run_tests() {
     [ "$PWD" != "$root/examples" ] || example_tests+=("$@")
     if [ "$mode" = all ]; then bazel build "$@"; else bazel test "$@"; fi
@@ -567,12 +568,14 @@ if has android; then
     # Views keep their state when the system bars or the keyboard come and
     # go (tools/android/apksim_insets), where the image has apksim: the
     # project CI does, a fork running on a runner of GitHub does not.
+    # At the usual priority: an app is given a minute to answer (apksim/), and
+    # builds run below it in the lanes of a release (tools/ci/lanes/ReleasePlan.swift).
     if [ -x /opt/apksim/apksim ]; then
-        bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/platform-tests/apksim-insets" \
+        on_time bazel run @isomer//tools/android/apksim_insets -- --out "$root/.ci/platform-tests/apksim-insets" \
             --apk-target //isomer/android/insets_probe_android_application:insets_probe_android_application_apk
         ran $?
         # A drag lasts until its finger lifts, whatever the app moves under it.
-        bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/platform-tests/apksim-gestures" \
+        on_time bazel run @isomer//tools/android/apksim_gestures -- --out "$root/.ci/platform-tests/apksim-gestures" \
             --apk-target //isomer/tests/android_gestures:gestures_apk
         ran $?
     else
