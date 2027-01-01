@@ -916,3 +916,8 @@ own changes, and this page gathers them.
   other, and placed by its alignment as one**, as in SwiftUI; each was placed
   by itself. For views that share the corner, put them in a
   `ZStack(alignment:)`. In a `.mask` they stand one below the other.
+- **`HStack(alignment: .firstTextBaseline)` puts its views' first lines of
+  text on one line**, as in SwiftUI, and `.lastTextBaseline`, which is new,
+  their last; the first was the middle. A view without text stands on the line,
+  and a symbol as a capital of its size does. On Linux, on Windows and with
+  the GPU renderers both are still the middle.

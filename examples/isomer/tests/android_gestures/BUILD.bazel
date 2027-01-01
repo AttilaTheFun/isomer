@@ -2,11 +2,12 @@ load("@rules_android//rules:rules.bzl", "android_binary")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 
 # Touches on the renderer's own Compose nodes (MainActivity.kt), the colours in
-# the GPU renderer's texts (TextColors.kt), and how large pictures are
-# (PictureSizes.kt).
+# the GPU renderer's texts (TextColors.kt), how large pictures are
+# (PictureSizes.kt), and what stands on a row's line of text (Baselines.kt).
 kt_android_library(
     name = "host",
     srcs = [
+        "Baselines.kt",
         "MainActivity.kt",
         "PictureSizes.kt",
         "TextColors.kt",
@@ -34,10 +35,22 @@ genrule(
     tags = ["manual"],
 )
 
+genrule(
+    name = "baseline_pages",
+    testonly = True,
+    srcs = ["@isomer//tests/renderer:baseline_pages"],
+    outs = ["assets/baseline_pages.txt"],
+    cmd = "cp $< $@",
+    tags = ["manual"],
+)
+
 android_binary(
     name = "gestures_apk",
     testonly = True,
-    assets = [":picture_pages"],
+    assets = [
+        ":baseline_pages",
+        ":picture_pages",
+    ],
     assets_dir = "assets",
     manifest = "AndroidManifest.xml",
     tags = ["manual"],

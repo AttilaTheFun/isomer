@@ -102,11 +102,16 @@ internal fun clipFaults(case: PictureCase, window: View, corner: Offset, density
 
 internal fun picturesAreIn() = listOf("small", "big", "other", "thin").all { HostServices.bitmapFor(it) != null }
 
-/** What is wrong with where the picture is, null for nothing. */
-internal fun pictureFault(case: PictureCase, window: View, corner: Offset, density: Float): String? {
+/** The views Compose shows in a window. */
+internal fun semanticsRoot(window: View): SemanticsNode? {
     fun compose(view: View): RootForTest? = view as? RootForTest
         ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { compose(group.getChildAt(it)) } }
-    val root = compose(window)?.semanticsOwner?.unmergedRootSemanticsNode ?: return "${case.name}: no views"
+    return compose(window)?.semanticsOwner?.unmergedRootSemanticsNode
+}
+
+/** What is wrong with where the picture is, null for nothing. */
+internal fun pictureFault(case: PictureCase, window: View, corner: Offset, density: Float): String? {
+    val root = semanticsRoot(window) ?: return "${case.name}: no views"
     fun find(node: SemanticsNode): SemanticsNode? {
         val said = node.config.getOrNull(SemanticsProperties.ContentDescription)
         if (said == listOf("small") || said == listOf("big") || said == listOf("thin")) return node

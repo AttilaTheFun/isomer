@@ -2831,6 +2831,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkFrameWork(mock)
     checkToolbarViews(mock)
     checkPictureSizes(mock)
+    checkRowBaselines(mock)
     checkRowsChosenByID(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
@@ -6791,4 +6792,66 @@ func checkSymbolSizing() {
             }
         }
     }
+}
+
+/// A renderer with baseline metrics can place the children of an HStack
+/// itself. Hosts without those metrics still get the centered row.
+@MainActor
+private func checkRowBaselines(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    func root(_ alignment: VerticalAlignment) -> RenderNode {
+        runtime.installRootView {
+            HStack(alignment: alignment, spacing: 4) {
+                Text("Title").font(.title)
+                Text("A\nB")
+            }
+        }
+        runtime.start(host: StubHost(), width: 320, height: 180)
+        return mock.lastTree!
+    }
+
+    let encoder = FlatTreeEncoder()
+    encoder.incrementalEnabled = true
+    encoder.verifyIncremental = true
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    let alignments: [(VerticalAlignment, String?, IsoFlat_Align?)] = [
+        (.center, nil, nil), (.firstTextBaseline, "first", nil), (.lastTextBaseline, "last", nil),
+        (.bottom, nil, .end), (.firstTextBaseline, "first", nil), (.center, nil, nil), (.top, nil, .start)
+    ]
+    for (alignment, expected, old) in alignments {
+        let row = root(alignment)
+        let wire = HostFrame(row).root
+        let horizontal = flatNodes(wire) { $0.kind == .stack && $0.axis == .horizontal }
+        guard let h = horizontal.first, horizontal.count == 1 else {
+            expect(false, "one horizontal row")
+            continue
+        }
+        let hints = flatNodes(wire) { param($0, "alignBaseline") != nil }
+        expect(hints.count == (expected == nil ? 0 : 1) && param(h, "alignBaseline") == expected,
+               "HStack alignment \(alignment) on its own row")
+        expect(h.alignV == old, "ordinary alignV is unchanged for \(alignment)")
+        let next = decoder.applyPatch(bytes: encoder.encodePatch(root: row), to: retained)
+        retained = next
+        let fallback = flatNodes(HostFrame(next).root) { $0.kind == .stack && $0.axis == .horizontal }
+        expect(fallback.count == 1 && fallback[0].alignV == old, "the drawing host keeps its fallback")
+    }
+    expect(encoder.incrementalMismatches == 0, "baseline patches match a new encoding")
+
+    runtime.installRootView {
+        VStack {
+            ZStack(alignment: Alignment(horizontal: .center, vertical: .firstTextBaseline)) { Text("Z") }
+            Text("Box").frame(width: 80, alignment: Alignment(horizontal: .center, vertical: .lastTextBaseline))
+            Grid {
+                GridRow(alignment: .firstTextBaseline) {
+                    Text("One")
+                    Text("Two")
+                }
+            }
+        }
+    }
+    runtime.start(host: StubHost(), width: 320, height: 180)
+    let other = HostFrame(mock.lastTree!).root
+    expect(flatNodes(other) { param($0, "alignBaseline") != nil }.isEmpty,
+           "frames, overlapping views and grid rows keep their existing layout")
 }

@@ -64,14 +64,14 @@ public struct HorizontalAlignment: Equatable, Sendable {
 }
 
 public struct VerticalAlignment: Equatable, Sendable {
-    enum Kind: Sendable { case top, center, bottom }
+    enum Kind: Sendable { case top, center, bottom, firstTextBaseline, lastTextBaseline }
     let kind: Kind
 
     public static let top = VerticalAlignment(kind: .top)
     public static let center = VerticalAlignment(kind: .center)
     public static let bottom = VerticalAlignment(kind: .bottom)
-    /// Approximated as `center`; real baseline alignment needs font metrics.
-    public static let firstTextBaseline = VerticalAlignment(kind: .center)
+    public static let firstTextBaseline = VerticalAlignment(kind: .firstTextBaseline)
+    public static let lastTextBaseline = VerticalAlignment(kind: .lastTextBaseline)
 }
 
 public struct Alignment: Equatable, Sendable {

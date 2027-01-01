@@ -1827,14 +1827,21 @@ package final class FlatTreeEncoder {
         out.growH = grow.h
 
         // Alignment (leading/top = start, trailing/bottom = end).
-        if case .stack = node.kind {
+        if case .stack(let axis) = node.kind {
             if node.stackAlignment.horizontal != .center {
                 out.alignH = flatAlign(node.stackAlignment.horizontal)
             }
-            if node.stackAlignment.vertical != .center {
-                out.alignV = flatAlign(node.stackAlignment.vertical)
+            let vertical = node.stackAlignment.vertical
+            if axis == .horizontal, !node.isGridRow,
+               vertical == .firstTextBaseline || vertical == .lastTextBaseline {
+                // Keep alignV absent, as it was when baseline meant center.
+                // A host that knows the font metrics can use the guide.
+                let guide = vertical == .firstTextBaseline ? "first" : "last"
+                out.params = (out.params ?? []) + [("alignBaseline", guide)]
+            } else if flatAlign(vertical) != .center {
+                out.alignV = flatAlign(vertical)
             }
-        } else if node.alignment != .center {
+        } else if node.alignment.horizontal != .center || flatAlign(node.alignment.vertical) != .center {
             out.alignH = flatAlign(node.alignment.horizontal)
             out.alignV = flatAlign(node.alignment.vertical)
         } else if node.textAlignmentExplicit {
@@ -2146,7 +2153,7 @@ package final class FlatTreeEncoder {
     private func flatAlign(_ alignment: VerticalAlignment) -> IsoFlat_Align {
         switch alignment.kind {
         case .top: return .start
-        case .center: return .center
+        case .center, .firstTextBaseline, .lastTextBaseline: return .center
         case .bottom: return .end
         }
     }

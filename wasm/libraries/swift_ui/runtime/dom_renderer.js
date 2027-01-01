@@ -32,6 +32,7 @@ import {
   SEPARATOR,
   SYSTEM_FONT,
   alignCSS,
+  baselineCSS,
   familyWeights,
   fitText,
   fontFamilyCSS,
@@ -519,6 +520,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       "[data-edge-scroll],.iso-sheet-body,[data-iso-scroll]{overscroll-behavior:contain}" +
       ".iso-no-sep::after{display:none!important}" +
       ".iso-no-scrollbar::-webkit-scrollbar{display:none}" +
+      // A symbol stands on a line of text as a capital of its size does: a
+      // character without width, in its middle, gives it that line, before it
+      // as its first and after it as its last.
+      ".iso-symbol::before,.iso-symbol::after{content:\"\\200b\";width:0}" +
       // A horizontal scroll offers its content unlimited width, as
       // SwiftUI's does: its content keeps its own width (and starts at the
       // leading edge) instead of shrinking to the scroll's and centering
@@ -5184,7 +5189,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.display = "flex";
           s.flexDirection = n.axis === "h" ? "row" : "column";
           s.alignItems = n.axis === "h"
-            ? (alignCSS[n.alignV] || "center")
+            ? (baselineCSS[(n.params || {}).alignBaseline] || alignCSS[n.alignV] || "center")
             : (alignCSS[n.alignH] || "center");
           // Never shorter than the frames in it, so what doesn't fit lies
           // over its parent's edges as the parent aligns it, not over its own
@@ -5273,6 +5278,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           const svg = symbolSVG(h, n.params.symbol, s.fontSize, s.color, n.weight, undefined, n.params.symbol2);
           if (svg) {
             s.display = "inline-flex"; s.alignItems = "center"; s.justifyContent = "center"; s.lineHeight = 1;
+            props.className = ((props.className || "") + " iso-symbol").trim();
             return h(tag, props, svg);
           }
         }

@@ -50,7 +50,7 @@ public struct ViewDimensions {
     public subscript(guide: VerticalAlignment) -> CGFloat {
         switch guide.kind {
         case .top: return 0
-        case .center: return height / 2
+        case .center, .firstTextBaseline, .lastTextBaseline: return height / 2
         case .bottom: return height
         }
     }

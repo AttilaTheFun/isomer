@@ -77,6 +77,8 @@ export const rgba = (c) =>
   c ? `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3]})` : undefined;
 
 export const alignCSS = { leading: "flex-start", center: "center", trailing: "flex-end", top: "flex-start", bottom: "flex-end" };
+// `.firstTextBaseline` and `.lastTextBaseline` in a row.
+export const baselineCSS = { first: "first baseline", last: "last baseline" };
 
 // The frost of materials and bar buttons.
 export const MATERIAL_BLUR = "blur(14px)";

@@ -18,7 +18,8 @@ _MODULES = ["@isomer//wasm/libraries/swift_ui:runtime/%s.js" % name for name in 
 
 # How large a picture is on the web, in each kind of place, against what
 # SwiftUI answered (@isomer//tests/renderer:PictureSizeTests.swift): the
-# browser lays it out, so only a real one can say.
+# browser lays it out, so only a real one can say. The same for the lines of
+# text a row's views stand on (baselines.html).
 sh_test(
     name = "picture_sizes_test",
     size = "medium",
@@ -28,11 +29,15 @@ sh_test(
         "//isomer/tests/platforms:linux_x86_64": ["$(rootpath @chrome_linux_x86_64//:chrome)"],
         "//conditions:default": ["''"],
     }) + [
+        "$(rootpath baselines.html)",
         "$(rootpath picture_sizes.html)",
+        "$(rootpath @isomer//tests/renderer:baseline_pages)",
         "$(rootpath @isomer//tests/renderer:picture_pages)",
     ] + ["$(rootpath %s)" % module for module in _MODULES],
     data = [
+        "baselines.html",
         "picture_sizes.html",
+        "@isomer//tests/renderer:baseline_pages",
         "@isomer//tests/renderer:picture_pages",
         "@isomer//tools/testing/browser_check",
     ] + _MODULES + select({

@@ -687,7 +687,7 @@ struct NodeView: View, Equatable {
     @ViewBuilder private func plainStackBody(spacing: CGFloat?) -> some View {
         switch node.axis {
         case .horizontal:
-            HStack(alignment: verticalAlignment, spacing: spacing) { childViews }
+            HStack(alignment: rowAlignment, spacing: spacing) { childViews }
         case .depth:
             if nodeParam("form") == "form" {
                 FormBody(pnode: pnode, send: send)
@@ -872,6 +872,14 @@ struct NodeView: View, Equatable {
         case .start: return .leading
         case .end: return .trailing
         default: return .center
+        }
+    }
+
+    private var rowAlignment: VerticalAlignment {
+        switch nodeParam("alignBaseline") {
+        case "first": return .firstTextBaseline
+        case "last": return .lastTextBaseline
+        default: return verticalAlignment
         }
     }
 

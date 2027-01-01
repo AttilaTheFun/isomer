@@ -216,6 +216,10 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
 
 ## Apple's interfaces (all platforms but Apple's)
 
+- The drawing renderer centers HStack children vertically for
+  `firstTextBaseline` and `lastTextBaseline` until it has their text metrics.
+  Grid rows, frames and custom alignment guides still use a centered fallback.
+
 - **Most of each interface is not there yet**: SwiftUI 24% of Apple's
   counted declarations, Foundation 39%, CoreGraphics 31%, Metal 24%
   (docs/parity/README.md has the table; parity/missing/ the lists). The
