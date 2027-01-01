@@ -76,6 +76,10 @@ typedef void (*iso_text_changed_callback)(const char* utf8, int len);
 typedef void (*iso_text_submit_callback)(void);
 void iso_set_text_changed_callback(iso_text_changed_callback cb);
 void iso_set_text_submit_callback(iso_text_submit_callback cb);
+// Each key first, before the EDIT gets it: `KeyPress(hostValue:)`'s report.
+// Nonzero when the app took it.
+typedef int (*iso_key_press_callback)(const char* utf8);
+void iso_set_key_press_callback(iso_key_press_callback cb);
 
 // Show the overlay over the field at (x, y, w, h) (logical points) seeded with
 // `text`; hide it again on end. The overlay insets to the drawn field's text

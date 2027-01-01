@@ -218,6 +218,11 @@ func windowsTextSubmit() {
     Runtime.shared.textSubmitted()
 }
 
+func windowsKeyPress(_ utf8: UnsafePointer<CChar>?) -> Int32 {
+    guard let utf8 else { return 0 }
+    return Runtime.shared.focusedKeyPress(String(cString: utf8)) ? 1 : 0
+}
+
 // MARK: - Synchronous paint (interactive resize)
 
 // Invoked from WM_SIZE/WM_PAINT so the window keeps rendering during an
@@ -307,6 +312,7 @@ enum WindowsApp {
         iso_set_fetch_callback(windowsFetchComplete)
         iso_set_text_changed_callback(windowsTextChanged)
         iso_set_text_submit_callback(windowsTextSubmit)
+        iso_set_key_press_callback(windowsKeyPress)
         iso_set_control_changed_callback(windowsControlChanged)
 
         // The app's `WindowGroup` title (installed before run()), else Isomer.

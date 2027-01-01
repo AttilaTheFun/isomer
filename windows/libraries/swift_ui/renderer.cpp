@@ -138,6 +138,7 @@ struct Renderer {
   // begin/end; edits flow back through these callbacks (EN_CHANGE / Enter).
   iso_text_changed_callback textChangedCb = nullptr;
   iso_text_submit_callback textSubmitCb = nullptr;
+  iso_key_press_callback keyPressCb = nullptr;
 
   // Effective color scheme, reported by the runtime; styles the text overlay.
   bool darkScheme = false;
@@ -215,8 +216,75 @@ std::wstring TextEditContents() {
   return text;
 }
 
-// Subclass: Enter submits (a single-line EDIT otherwise just beeps).
+// What a key that types nothing is called in a `KeyPress` (AppKit's
+// private-use characters), or 0.
+wchar_t KeyCharacter(WPARAM key) {
+  switch (key) {
+    case VK_RETURN: return 0x0D;
+    case VK_BACK: return 0x7F;
+    case VK_DELETE: return 0xF728;
+    case VK_ESCAPE: return 0x1B;
+    case VK_TAB: return 0x09;
+    case VK_UP: return 0xF700;
+    case VK_DOWN: return 0xF701;
+    case VK_LEFT: return 0xF702;
+    case VK_RIGHT: return 0xF703;
+    case VK_HOME: return 0xF729;
+    case VK_END: return 0xF72B;
+    case VK_PRIOR: return 0xF72C;
+    case VK_NEXT: return 0xF72D;
+    case VK_CLEAR: return 0xF739;
+    default: return 0;
+  }
+}
+
+// Asks the app about a key; true when it took it. TranslateMessage has
+// already queued what the key types (iso_pump_events), which goes with it.
+bool KeyPressTaken(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+  static wchar_t typed[256];  // for the key's release
+  if (!g.keyPressCb || wParam >= 256 || wParam == VK_PROCESSKEY) return false;
+  bool down = msg == WM_KEYDOWN;
+  auto held = [](int key) { return (GetKeyState(key) & 0x8000) != 0; };
+  bool control = held(VK_CONTROL), option = held(VK_MENU);
+  MSG next = {};
+  bool types = down && PeekMessageW(&next, hwnd, WM_CHAR, WM_CHAR, PM_NOREMOVE);
+  wchar_t key = KeyCharacter(wParam), character = key;
+  if (!key) {
+    if (down) {
+      wchar_t unit = types ? static_cast<wchar_t>(next.wParam) : 0;
+      typed[wParam] = unit >= 0x20 && !(unit >= 0xD800 && unit < 0xE000) ? unit : 0;
+    }
+    key = character = typed[wParam];
+    if (key) {
+      // AltGr is Control and Alt, and only chose the character.
+      if (held(VK_RMENU)) control = option = false;
+    } else {
+      key = static_cast<wchar_t>(MapVirtualKeyW(static_cast<UINT>(wParam), MAPVK_VK_TO_CHAR) & 0xFFFF);
+      if (key >= L'A' && key <= L'Z') key += 0x20;
+      if (key < 0x20 || key >= 0x7F) return false;  // a modifier alone, or a key that has no character
+      // Control letters type their control character, as AppKit reports them.
+      character = control && key >= L'@' ? static_cast<wchar_t>(key & 0x1F) : key;
+    }
+  }
+  std::wstring report(1, !down ? L'u' : (lParam & 0x40000000) ? L'r' : L'd');
+  if (held(VK_SHIFT)) report += L's';
+  if (control) report += L'c';
+  if (option) report += L'o';
+  if (held(VK_LWIN) || held(VK_RWIN)) report += L'm';
+  if (GetKeyState(VK_CAPITAL) & 1) report += L'l';
+  report += L'\x1F';
+  report += key;
+  report += L'\x1F';
+  report += character;
+  if (!g.keyPressCb(Narrow(report).c_str())) return false;
+  while (types && PeekMessageW(&next, hwnd, WM_CHAR, WM_CHAR, PM_REMOVE)) {}
+  return true;
+}
+
+// Subclass: the app's own keys first; Enter submits (a single-line EDIT
+// otherwise just beeps).
 LRESULT CALLBACK TextEditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+  if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && KeyPressTaken(hwnd, msg, wParam, lParam)) return 0;
   if (!g_textEditMultiline && msg == WM_KEYDOWN && wParam == VK_RETURN) {
     if (g.textSubmitCb) g.textSubmitCb();
     return 0;
@@ -1329,6 +1397,7 @@ int iso_image_info(const char* source, int source_len, int is_remote,
 
 void iso_set_text_changed_callback(iso_text_changed_callback cb) { g.textChangedCb = cb; }
 void iso_set_text_submit_callback(iso_text_submit_callback cb) { g.textSubmitCb = cb; }
+void iso_set_key_press_callback(iso_key_press_callback cb) { g.keyPressCb = cb; }
 
 void iso_begin_text_input(const char* text, int text_len,
                           double x, double y, double w, double h,

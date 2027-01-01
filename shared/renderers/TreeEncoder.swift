@@ -1413,12 +1413,7 @@ package final class FlatTreeEncoder {
                 let id = "\(handle()).keys"
                 register(id, { value in
                     guard let press = KeyPress(hostValue: value) else { return }
-                    for handler in handlers where handler.phases.contains(press.phase) {
-                        if handler.action(press) == .handled {
-                            Runtime.shared.keyPressHandled = true
-                            return
-                        }
-                    }
+                    if handlers.take(press) { Runtime.shared.keyPressHandled = true }
                 })
                 let phases = handlers.reduce(KeyPress.Phases()) { $0.union($1.phases) }
                 out.params = (out.params ?? []) + [("keys", id), ("keyUp", phases.contains(.up) ? "1" : "0")]

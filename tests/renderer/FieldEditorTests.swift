@@ -26,6 +26,164 @@ private struct EditedFields: View {
     }
 }
 
+private var find = ""
+private var selected = 0
+private var opened = -1
+private var heardKeys: [String] = []
+
+/// A list walked by the arrow keys while its search field is typed in.
+private struct FoundRows: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Find", text: Binding(get: { find }, set: { find = $0 }))
+                .font(.system(size: 10)).frame(width: 116, height: 40)
+            Button("Row 3") { selected = 3 }.buttonStyle(.plain).frame(width: 116, height: 40)
+            Color.clear.frame(width: 116, height: 40)
+        }
+        .onKeyPress(.downArrow) { selected += 1; return .handled }
+        .onKeyPress(.return) { opened = selected; return .handled }
+        .onKeyPress(.leftArrow) {
+            guard find.isEmpty else { return .ignored }
+            selected = 0
+            return .handled
+        }
+        .onKeyPress(phases: .all) { press in
+            heardKeys.append("\(press.phase.rawValue) \(press.key.character) \(press.characters) \(press.modifiers.rawValue)")
+            return press.characters == "#" ? .handled : .ignored
+        }
+    }
+}
+
+/// A button that takes the focused field away: to the next page, under a
+/// sheet, or out of the page.
+private struct FieldLeft: View {
+    let by: String
+    @State private var path: [Int] = []
+    @State private var sheet = false
+    @State private var gone = false
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                if !gone {
+                    TextField("Find", text: Binding(get: { find }, set: { find = $0 }))
+                        .font(.system(size: 10)).frame(width: 300, height: 40)
+                }
+                Button("Leave") {
+                    switch by {
+                    case "page": path = [1]
+                    case "sheet": sheet = true
+                    default: gone = true
+                    }
+                }
+                .buttonStyle(.plain).frame(width: 300, height: 40)
+            }
+            .navigationDestination(for: Int.self) { Text("Page \($0)") }
+            .sheet(isPresented: $sheet) { Text("Sheet") }
+        }
+    }
+}
+
+/// The press leaves the field focused, so what the button does must end it:
+/// Windows' field is a control over the page, gone when the host hears so.
+@MainActor
+func checkFieldsLeft() {
+    for by in ["page", "sheet", "gone"] {
+        let runtime = Runtime(), renderer = DrawnNavigationMockRenderer(), host = StubHost()
+        host.showsTextInput = false
+        var places: [String: CGPoint] = [:], ended = 0
+        host.onTextCenter = { places[$0] = CGPoint(x: $1, y: $2) }
+        host.onEndInput = { ended += 1 }
+        find = ""
+        Runtime.run(in: runtime) {
+            Renderer.bind(renderer)
+            runtime.installRootView { FieldLeft(by: by) }
+            runtime.start(host: host, width: 390, height: 844)
+            @MainActor func draw() {
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+                runtime.drawTree(root: renderer.lastTree!)
+            }
+            @MainActor func press(_ text: String) {
+                guard let at = places[text] else { return expect(false, "\(by): \(text) is drawn: \(places.keys.sorted())") }
+                runtime.pointerEvent(kind: 4, x: at.x, y: at.y)
+                runtime.pointerEvent(kind: 1, x: at.x, y: at.y)
+                stubHostNow += 1
+                draw()
+                stubHostNow += 1
+                draw()
+            }
+            draw()
+            press("Find")
+            runtime.insertText("a")
+            draw()
+            expect(find == "a" && ended == 0, "\(by): typed in: \(find), \(ended)")
+            press("Leave")
+            runtime.insertText("b")
+            expect(find == "a" && ended == 1, "\(by): editing ends and the host hears it: \(find), \(ended)")
+            runtime.shutdown()
+        }
+    }
+}
+
+/// `.onKeyPress` where the runtime edits the field: its handlers are asked
+/// first, and the field gets what they leave, as Linux's window sends it.
+@MainActor
+func checkFieldKeyPresses(_ mock: MockRenderer) {
+    let runtime = Runtime.shared, host = StubHost()
+    host.showsTextInput = false
+    (find, selected, opened, heardKeys) = ("", 0, -1, [])
+    runtime.installRootView { FoundRows() }
+    runtime.start(host: host, width: 116, height: 120)
+    func draw() {
+        runtime.setNeedsRender()
+        runtime.renderFrame()
+        runtime.drawTree(root: mock.lastTree!)
+    }
+    func press(_ y: Double) {
+        runtime.pointerEvent(kind: 4, x: 50, y: y)
+        runtime.pointerEvent(kind: 1, x: 50, y: y)
+        stubHostNow += 1
+        draw()
+    }
+    /// A key as the window sends it: the handlers', else the field's.
+    func key(_ character: String, _ name: String? = nil) {
+        if !runtime.focusedKeyPress("d\u{1F}\(character)\u{1F}\(character)") {
+            if let name { runtime.fieldKey(name, shift: false, control: false) } else { runtime.insertText(character) }
+        }
+        draw()
+    }
+    let down = "\u{F701}", left = "\u{F702}"
+    draw()
+    expect(!runtime.focusedKeyPress("d\u{1F}\(down)\u{1F}\(down)") && selected == 0, "no field focused, no key heard")
+    press(20)
+    for letter in ["a", "b"] { key(letter) }
+    key(down, "down")
+    key(down, "down")
+    key("\r", "return")
+    expect(find == "ab" && selected == 2 && opened == 2, "the arrows walk the list, Return opens: \(find) \(selected) \(opened)")
+    key(left, "left")
+    key("c")
+    expect(find == "acb" && selected == 2, "a key left alone moves the caret, and Return kept the field focused: \(find)")
+    key("#")
+    expect(find == "acb", "a letter taken isn't typed: \(find)")
+    heardKeys = []
+    expect(!runtime.focusedKeyPress("rsc\u{1F}a\u{1F}\u{1}") && !runtime.focusedKeyPress("u\u{1F}a\u{1F}a"), "a repeat and a release")
+    expect(heardKeys == ["2 a \u{1} 6", "4 a a 0"], "with their modifiers and characters: \(heardKeys.debugDescription)")
+    find = ""
+    draw()
+    key(left, "left")
+    expect(selected == 0, "Left in an empty field goes to the first row")
+    press(60)
+    expect(selected == 3, "a row pressed")
+    key(down, "down")
+    expect(selected == 4, "keeps the field focused, as Apple's do: \(selected)")
+    press(100)
+    key(down, "down")
+    expect(selected == 4, "a press on nothing ends editing")
+    runtime.textInputEnded()
+}
+
 @MainActor
 func checkFieldEditor(_ mock: MockRenderer) {
     // A letter is 6 pt wide and a line 13 pt high: 100 pt of text a line (16

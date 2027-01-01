@@ -297,6 +297,11 @@ func linuxTextKey(_ name: UnsafePointer<CChar>?, _ shift: Int32, _ control: Int3
     Runtime.shared.fieldKey(String(cString: name), shift: shift != 0, control: control != 0)
 }
 
+func linuxKeyPress(_ utf8: UnsafePointer<CChar>?) -> Int32 {
+    guard let utf8 else { return 0 }
+    return Runtime.shared.focusedKeyPress(String(cString: utf8)) ? 1 : 0
+}
+
 // MARK: - Native control change callback
 
 func linuxControlChanged(
@@ -351,6 +356,7 @@ enum LinuxApp {
         iso_set_fetch_callback(linuxFetchComplete)
         iso_set_text_input_callback(linuxTextInput)
         iso_set_text_key_callback(linuxTextKey)
+        iso_set_key_press_callback(linuxKeyPress)
         iso_set_control_changed_callback(linuxControlChanged)
 
         // The app's `WindowGroup` title (installed before run()), else Isomer.

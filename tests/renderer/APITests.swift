@@ -2854,6 +2854,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkToolbarVisibility(mock)
     checkTabBadges(mock)
     checkFieldEditor(mock)
+    checkFieldKeyPresses(mock)
+    checkFieldsLeft()
     checkGeometryReaderPlacement(mock)
     checkGeometryControlPlacement()
     checkPrincipalTitleView(mock)

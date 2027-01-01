@@ -126,6 +126,10 @@ typedef void (*iso_text_input_callback)(const char* utf8);
 typedef void (*iso_text_key_callback)(const char* name, int shift, int control);
 void iso_set_text_input_callback(iso_text_input_callback cb);
 void iso_set_text_key_callback(iso_text_key_callback cb);
+// Each key first, before the two above hear of it: `KeyPress(hostValue:)`'s
+// report. Nonzero when the app took it, so that the field never gets it.
+typedef int (*iso_key_press_callback)(const char* utf8);
+void iso_set_key_press_callback(iso_key_press_callback cb);
 
 void iso_begin_text_input(void);
 void iso_end_text_input(void);
