@@ -1039,6 +1039,8 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
             if case .image(source, _, _) = raster.content { true } else { false }
         }
         for raster in gone { surface.discard(raster.texture) }
+        // (The device deletes a texture with the next frame it is given.)
+        if !gone.isEmpty { Runtime.shared.setNeedsRender() }
         services.registerImage(source, bytes: bytes)
     }
 
