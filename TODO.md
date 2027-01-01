@@ -621,6 +621,8 @@ as now):
 
 - `.datePickerStyle(.wheel)` has wheels on an iPhone's own SwiftUI alone;
   elsewhere it is the compact picker.
+- `.datePickerStyle(.graphical)` offers a year's months as a grid off Apple's
+  platforms, where iOS has wheels of months and years.
 - `.datePickerStyle(.graphical)` has English names of months and days, and
   weeks from Sunday, off Apple's platforms: the web's Foundation has no
   locale data (shared/swift_ui_core/DatePickerStyle.swift).

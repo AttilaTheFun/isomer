@@ -4826,6 +4826,19 @@ func checkDatePickerStyle(_ previous: MockRenderer) {
     settle()
     expect(frame().shows("March 2026"), "the app's date shows its month")
 
+    // The chosen day is on black, today on the tint: pale while another is chosen.
+    func inks(today: String) -> [[Double]] {
+        show { MonthCalendar(day: "2026-03-11", first: nil, last: nil, today: today, tint: Color(red: 1, green: 0, blue: 0), pick: { _ in }) }
+        func ink(_ color: IsoFlat_ColorRGBA?) -> [Double] {
+            color.map { [$0.r, $0.g, $0.b, $0.a].map { (Double($0) * 100).rounded() / 100 } } ?? []
+        }
+        let root = frame().root, day = String(today.suffix(2))
+        return flatNodes(root) { $0.fill.map { $0.a > 0 } ?? false }.map { ink($0.fill) } + ["11", day].map { words in ink(flatNodes(root) { $0.v == words }.first?.color) }
+    }
+    let another = inks(today: "2026-03-20"), same = inks(today: "2026-03-11")
+    expect(another == [[0, 0, 0, 1], [1, 0, 0, 0.12], [1, 1, 1, 1], [1, 0, 0, 1]], "the chosen day and today: \(another)")
+    expect(same == [[1, 0, 0, 1], [1, 1, 1, 1], [1, 1, 1, 1]], "today chosen: \(same)")
+
     show { DatePicker("Due", selection: binding, displayedComponents: .hourAndMinute).datePickerStyle(.graphical) }
     expect(frame().shows("10:00") && !frame().shows("March 2026"), "a time alone has no month")
     show { DatePicker("Due", selection: binding, displayedComponents: .date).datePickerStyle(.compact) }

@@ -188,9 +188,10 @@ package struct CalendarMonth: Equatable {
     }
 }
 
-/// A month's days to pick from, with its name and the months beside it. The
-/// name opens the year's months.
-struct MonthCalendar: View {
+/// A month's days to pick from, with its name and the months beside it, as
+/// large and in the colours iOS 27.2 draws them in. The name opens the year's
+/// months, which iOS has as wheels.
+package struct MonthCalendar: View {
     /// The date shown, and the first and last to pick, as "yyyy-MM-dd".
     let day: String
     let first: String?
@@ -204,6 +205,14 @@ struct MonthCalendar: View {
     @_PlainState private var turned: (from: String, to: CalendarMonth)?
     @_PlainState private var choosing = false
 
+    package init(day: String, first: String?, last: String?, today: String, tint: Color, pick: @escaping (String) -> Void) {
+        (self.day, self.first, self.last, self.today, self.tint, self.pick) = (day, first, last, today, tint, pick)
+    }
+
+    /// The chosen day's ground and its number: black and white, the other way
+    /// round in the dark.
+    private static let ground = Color.dynamic(light: .black, dark: .white), number = Color.dynamic(light: .white, dark: .black)
+
     private var shown: CalendarMonth? {
         if let turned, turned.from == day { return turned.to }
         return CalendarMonth(of: day)
@@ -214,24 +223,27 @@ struct MonthCalendar: View {
         month.year > 0 && month.year < 10_000 && last.map { month.day(1) <= $0 } != false && first.map { month.day(month.length) >= $0 } != false
     }
 
-    private func turn(_ symbol: String, _ name: String, to month: CalendarMonth) -> some View {
+    /// An arrow 46 points wide, or the last of them, which ends at its edge.
+    private func turn(_ symbol: String, _ name: String, to month: CalendarMonth, last: Bool) -> some View {
         Button { turned = (day, month) } label: {
-            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundColor(tint)
-                .opacity(offers(month) ? 1 : 0.3)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).foregroundColor(offers(month) ? tint : .secondary.opacity(0.5))
+                .frame(width: 28, height: 44)
+                .padding(.leading, 9).padding(.trailing, last ? 0 : 9)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         ._switchedOff(!offers(month))
         .accessibilityLabel(name)
     }
 
-    @ViewBuilder var body: some View {
+    @ViewBuilder package var body: some View {
         if let month = shown {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Button { choosing.toggle() } label: {
                         HStack(spacing: 6) {
-                            Text(choosing ? String(month.year) : month.title).font(.system(size: 17, weight: .semibold)).foregroundColor(.primary)
+                            Text(choosing ? String(month.year) : month.title).font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(choosing ? tint : .primary)
                             Image(systemName: choosing ? "chevron.down" : "chevron.right")
                                 .font(.system(size: 13, weight: .semibold)).foregroundColor(tint)
                         }
@@ -241,10 +253,11 @@ struct MonthCalendar: View {
                     .accessibilityLabel("Month")
                     .accessibilityValue(month.title)
                     Spacer(minLength: 0)
-                    turn("chevron.left", choosing ? "Previous Year" : "Previous Month", to: month.stepped(by: choosing ? -12 : -1))
-                    turn("chevron.right", choosing ? "Next Year" : "Next Month", to: month.stepped(by: choosing ? 12 : 1))
+                    turn("chevron.left", choosing ? "Previous Year" : "Previous Month", to: month.stepped(by: choosing ? -12 : -1), last: false)
+                    turn("chevron.right", choosing ? "Next Year" : "Next Month", to: month.stepped(by: choosing ? 12 : 1), last: true)
                 }
-                .padding(.leading, 8)
+                .padding(.leading, 12)
+                .padding(.top, 12)
                 if choosing { months(of: month) } else { days(of: month) }
             }
             .frame(minWidth: 280, maxWidth: .infinity)
@@ -258,12 +271,13 @@ struct MonthCalendar: View {
                     ForEach(1..<4, id: \.self) { column in
                         let one = month.stepped(by: row * 3 + column - month.month)
                         cell(String(CalendarMonth.names[one.month - 1].prefix(3)), name: one.title, on: one == month,
-                             off: !offers(one), height: 60) {
+                             off: !offers(one), width: 88) {
                             turned = (day, one)
                             choosing = false
                         }
                     }
                 }
+                .frame(height: 60)
             }
         }
     }
@@ -272,41 +286,56 @@ struct MonthCalendar: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(CalendarMonth.weekdays, id: \.self) { name in
-                    Text(name.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundColor(.secondary.opacity(0.7))
+                    Text(name.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundColor(.secondary)
                         .lineLimit(1).frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 24)
+            .frame(height: 17)
+            .padding(.top, 12)
             .accessibilityHidden(true)
             let weeks = (month.firstWeekday + month.length + 6) / 7
             ForEach(0..<weeks, id: \.self) { week in
-                HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { column in
-                        let number = week * 7 + column - month.firstWeekday + 1
-                        if number >= 1, number <= month.length {
-                            let one = month.day(number)
-                            cell(String(number), name: "\(CalendarMonth.weekdays[column]), \(CalendarMonth.names[month.month - 1]) \(number)",
-                                 on: one == day, isToday: one == today,
-                                 off: first.map { one < $0 } == true || last.map { one > $0 } == true, height: 45) { pick(one) }
-                        } else {
-                            Color.clear.frame(maxWidth: .infinity).frame(height: 45)
-                        }
-                    }
+                // As tall as a day is wide on a phone.
+                if Runtime.shared.compactWidth {
+                    days(of: month, in: week).aspectRatio(7, contentMode: .fit)
+                } else {
+                    days(of: month, in: week).frame(height: 45)
                 }
             }
         }
     }
 
-    private func cell(_ words: String, name: String, on: Bool, isToday: Bool = false, off: Bool, height: CGFloat,
+    private func days(of month: CalendarMonth, in week: Int) -> some View {
+        HStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { column in
+                let number = week * 7 + column - month.firstWeekday + 1
+                if number >= 1, number <= month.length {
+                    let one = month.day(number)
+                    cell(String(number), name: "\(CalendarMonth.weekdays[column]), \(CalendarMonth.names[month.month - 1]) \(number)",
+                         on: one == day, isToday: one == today,
+                         off: first.map { one < $0 } == true || last.map { one > $0 } == true, width: 44) { pick(one) }
+                } else {
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    /// A day or a month. The chosen one is on black, today on the tint, which
+    /// is pale while another day is chosen.
+    private func cell(_ words: String, name: String, on: Bool, isToday: Bool = false, off: Bool, width: CGFloat,
                       _ choose: @escaping () -> Void) -> some View {
         Button(action: choose) {
             Text(words)
                 .font(.system(size: 20, weight: on ? .semibold : .regular))
-                .foregroundColor(on || isToday ? tint : off ? .secondary.opacity(0.6) : .primary)
+                .foregroundColor(on ? (isToday ? .white : Self.number) : off ? .secondary.opacity(0.6) : isToday ? tint : .primary)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .background { if on { Capsule().fill(tint.opacity(0.12)).frame(maxWidth: height == 45 ? 44 : 88).frame(height: 44) } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if on || isToday {
+                        Capsule().fill(!on ? tint.opacity(0.12) : isToday ? tint : Self.ground).frame(maxWidth: width).frame(height: 44)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

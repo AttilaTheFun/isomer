@@ -640,14 +640,16 @@ extension DatePicker: _PrimitiveView {
                 month
                 if both {
                     HStack(spacing: 8) {
-                        Text("Time").foregroundColor(.primary)
+                        Text("Time").font(.system(size: 17, weight: .semibold)).foregroundColor(.primary)
                         Spacer(minLength: 0)
                         DatePicker<Text>(selection: binding, range: range, components: .hourAndMinute, label: Text("Time")).labelsHidden()
                     }
                     .padding(.horizontal, 8)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 48)
                 }
-            }, ctx: &sub)]
+            }
+            .padding(.leading, 8)
+            .padding(.bottom, both ? 25 : 11), ctx: &sub)]
             node.expandsWidth = true
             return node
         }
