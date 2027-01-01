@@ -2073,6 +2073,36 @@ func checkShapeValueAtOneSize(_ mock: MockRenderer) {
     shownLevel = 0.2
     Runtime.shared.setNeedsRender()
     expect(bar()["path"] == "R 0 0.4 1 0.2", "and back from it")
+
+    // Drawn by the shared layout: here, and from the tree as a host that gets
+    // it over the wire does (Linux, Windows), which says the size it gave.
+    let host = StubHost()
+    Runtime.shared.start(host: host, width: 320, height: 480)
+    var drawn: [CGRect] = []
+    for level in [0.2, 0.8, 0.001, 0.5, 1, 0.2] {
+        shownLevel = SwiftUI.CGFloat(level)
+        Runtime.shared.setNeedsRender()
+        Runtime.shared.renderFrame()
+        let height = max(1, 480 * level), wanted = CGRect(x: 0, y: 240 - height / 2, width: 320, height: height)
+        func check(_ how: String) {
+            let found = drawn.last
+            expect(found.map { abs($0.minY - wanted.minY) < 0.01 && abs($0.height - wanted.height) < 0.01 } == true,
+                   "a level of \(level) drawn \(how): \(String(describing: found)), not \(wanted)")
+        }
+        host.onRect = { rect, _ in if rect.width == 320 { drawn.append(rect) } }
+        drawn = []
+        Runtime.shared.drawTree(root: mock.lastTree!)
+        check("here")
+        for _ in 0..<2 {
+            let wire = FlatTreeDecoder { id, value in Runtime.shared.hostViewEvent(id: id, value: value) }
+                .decode(bytes: encoder.encode(root: mock.lastTree!))
+            drawn = []
+            Runtime.shared.drawTree(root: wire)
+            Runtime.shared.renderFrame()
+        }
+        check("over the wire")
+    }
+    host.onRect = nil
 }
 
 @MainActor
