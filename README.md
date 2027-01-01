@@ -451,6 +451,7 @@ in portable shared code.
 | `Color`, `Font` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | Shapes: `Rectangle` / `RoundedRectangle` / `Circle` / `Capsule` | ✅ | ✅ | ✅ | ✅ | ✅ | `fill` / `stroke` |
 | `Image` (bundled assets) | ✅ | ✅ | ✅ | ✅ | ✅ | WIC decode on **Windows**; stb_image decode on **Linux** (assets resolved via the Bazel runfiles tree) |
+| `Image(systemName:)` | ✅ | ✅ | ✅ | ✅ | ✅ | 453 of SF Symbols' names, drawn from Lucide's icons where the system has none; [docs/symbols.md](docs/symbols.md) lists the stand-ins |
 | `AsyncImage` (remote URL) | ✅ | ✅ | ✅ | ✅ | ✅ | Incl. the content/placeholder closure (`.resizable()`/`.scaledToFill()`); fill + rounded clip via a host-composited texture; **Linux** fetches on background threads (libcurl) and uploads a GL texture |
 | Layout: `frame`, `padding` | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | Decoration: `background`, `overlay`, `cornerRadius`, `border` | ✅ | ✅ | ✅ | ✅ | ✅ | |
