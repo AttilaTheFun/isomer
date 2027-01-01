@@ -27,6 +27,7 @@ swift_binary(
         "FieldEditorTests.swift",
         "FrameWorkTests.swift",
         "ListRowSpanTests.swift",
+        "OutdatedBuildTests.swift",
         "OutlineRowsTests.swift",
         "LiteralTitleTests.swift",
         "MockHost.swift",

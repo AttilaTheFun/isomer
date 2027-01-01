@@ -610,6 +610,10 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
         runtime.noteInnerCacheEntry(ctx.path)
     } else {
         if runtime.subtreeReuseEnabled {
+            // Nor is the build before it, which this one takes the place of:
+            // a frame built in place lets go of no entry by itself, and the
+            // view given its old inputs again would show what it was then.
+            runtime.buildCache[ctx.path] = nil
             _frameLogNotKept(path: ctx.path, volatile: runtime.buildVolatility != build.volatility,
                              bindingRead: _bindingDependencies(since: build.bindingReads, path: ctx.path) == nil)
         }
@@ -641,6 +645,8 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     runtime.severalViewPaths.insert(path)
     // (A site of when it was one view says that the view is gone.)
     runtime.rebuildSites[path] = nil
+    // (And what was kept of it then is an older build, as above.)
+    if runtime.subtreeReuseEnabled { runtime.buildCache[path] = nil }
     if runtime.volatileOwnersBuilding.remove(path) != nil {
         runtime.volatileOwnersBuilding.insert(runtime.compositePathStack.last ?? "root")
     }

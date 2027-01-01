@@ -139,10 +139,35 @@ package final class Control {
             }
             var chunk = [UInt8](repeating: 0, count: 4096)
             let count = chunk.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
-            guard count > 0 else { throw Failure("\(command): no answer (the app ended?)") }
+            guard count > 0 else {
+                let slow = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
+                throw Failure("\(command): \(slow ? "no answer in 120 s" : "no answer, apksim closed the channel")")
+            }
             buffer += chunk[..<count]
         }
     }
+}
+
+/// What `work` gives, or its failure with how apksim stands and the end of
+/// its log: that is where an app that ended says why.
+package func explained<T>(_ process: Process, log: String, _ work: () throws -> T) throws -> T {
+    do {
+        return try work()
+    } catch {
+        // One that is ending writes its last lines.
+        for _ in 0..<40 where process.isRunning { usleep(50_000) }
+        throw Failure("\(error); \(status(of: process)). \(ending(of: log))")
+    }
+}
+
+/// Why apksim ended, in its own words (`[apksim] exit 11: the main thread did
+/// not answer for …`, with that thread's stack), or the end of its log where
+/// it says nothing.
+package func ending(of log: String) -> String {
+    let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    guard let exit = lines.lastIndex(where: { $0.hasPrefix("[apksim] exit ") }) else { return "\(log) ends:\n\(logTail(log, 40))" }
+    return "\(log) says:\n\(lines[exit...].prefix(40).joined(separator: "\n"))"
 }
 
 /// The launcher: CI's image's, else `apksim` on PATH.
@@ -151,14 +176,17 @@ package let defaultLauncher = FileManager.default.isExecutableFile(atPath: "/opt
 /// `apk` running on apksim, its log at `logPath`: launched on a free port,
 /// and again on another when apksim couldn't listen on it (taken in the
 /// moment between), at most three tries. `first` is what it answered to the
-/// first `settle`.
+/// first `settle`. An app whose main thread doesn't answer for a minute is
+/// ended, with every thread's stack in the log: apksim's own 5 s are the
+/// clock's, and count its work for `ui tree`, so on a full machine an app
+/// that is well went by them.
 package func launchApp(_ apk: String, on launcher: String, log logPath: String) throws -> (process: Process, control: Control, first: String) {
     let files = FileManager.default
     for attempt in 1...3 {
         let port = try freePort()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [launcher, "--control", "\(port)", "--headless", "--timeout", "3600", apk]
+        process.arguments = [launcher, "--control", "\(port)", "--headless", "--timeout", "3600", "--anr-timeout", "60", apk]
         _ = files.createFile(atPath: logPath, contents: nil)
         let log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
         process.standardOutput = log
@@ -175,7 +203,7 @@ package func launchApp(_ apk: String, on launcher: String, log logPath: String) 
         } catch {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
-            let tail = logTail(logPath)
+            let tail = logTail(logPath), why = ending(of: logPath)
             let taken = tail.contains("Address already in use") || "\(error)".contains("another process holds the port")
             if taken, attempt < 3 {
                 let attemptPath = URL(fileURLWithPath: logPath).deletingPathExtension().path + "-attempt\(attempt).log"
@@ -184,7 +212,7 @@ package func launchApp(_ apk: String, on launcher: String, log logPath: String) 
                 try? files.moveItem(atPath: logPath, toPath: attemptPath)
                 continue
             }
-            throw Failure("the launch failed: \(error); \(status(of: process)). apksim.log ends:\n\(tail)")
+            throw Failure("the launch failed: \(error); \(status(of: process)). \(why)")
         }
     }
     throw Failure("apksim never launched")
