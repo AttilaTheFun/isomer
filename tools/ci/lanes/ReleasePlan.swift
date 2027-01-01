@@ -74,9 +74,14 @@ public struct ReleasePlan: Sendable {
         let shoot = "tools/ci/proof.sh --stage shoot --kind \(kind)", make = "nice -n 10 tools/ci/proof.sh --stage build --kind \(kind)"
         let parts = ".ci/proof-parts", apps = ".ci/proof-apps"
         let mac = tests || proof || apple || simulator
-        // An iPhone's first start is the slowest thing here while several builds begin beside it, and the Mac's app
-        // answers late beside it: both wait for that, as the builds no other lane waits for do.
+        // An iPhone's first start is the slowest thing here while several builds begin beside it: the builds no other lane
+        // waits for come after it.
         let calm = tests || proof ? ["An iPhone started"] : []
+        // Beside all the builds at once an app doesn't answer a tap in its minute: what taps comes after them. It ends no
+        // later, as it takes several times as long there.
+        let quiet = calm + after((tests, "The Apple targets built and tested, on Linux"),
+                                 (tests, "The Windows targets built on Linux, and run under Wine"),
+                                 (bazel8, "The Storybooks with Bazel 8.5.0"))
 
         // --- Linux: the web, Linux and Android, in the job's own checkout. First what the other lanes wait for.
         let linux = at("linux")
@@ -180,7 +185,7 @@ public struct ReleasePlan: Sendable {
             if grep -a "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU: nothing would be drawn"; exit 1; fi
             """))
         add(tests, Step("The tests that drive the iPhone's app, and those hosted in it", lane: "The first iPhone",
-            after: ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
+            after: quiet + ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
             macOS(3400, #"HEADFUL_APPLE_PARTS="ios hosted" tools/ci/hosted_headful_test.sh apple "#
                 + "\(one("apple", ".ci/platforms/headful/*storybook_ios*.ipa")) \(one("apple", ".ci/platforms/headful/*storybook_macos*.zip")) \(results)/headful-ios", phone: 1)))
         // The Storybook's own test stories are among the proof's pictures, in the same app: opened here without a proof alone.
@@ -206,10 +211,10 @@ public struct ReleasePlan: Sendable {
             """))
 
         add(tests, Step("The tests that drive the Mac's app", lane: "The Mac's screen",
-            after: calm + ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
+            after: quiet + ["The iPhone's and the Mac's test apps"], in: at("mac"), minutes: 60,
             // What keeps the processors busy meanwhile, for a tap that isn't answered in its minute.
             """
-            (while :; do date -u; top -b -n 1 | head -n 20; sleep 15; done) > "\(linux)/.ci/platform-tests/busy.txt" 2>&1 &
+            (while :; do date -u; grep -E "^(allocstall_normal|allocstall_movable|pgscan_direct|pgmajfault) " /proc/vmstat; top -b -n 1 | head -n 20; sleep 15; done) > "\(linux)/.ci/platform-tests/busy.txt" 2>&1 &
             trap 'kill %1 || true' EXIT
 
             """
@@ -284,6 +289,9 @@ public struct ReleasePlan: Sendable {
         for (name, jobs, gigabytes) in Self.bazels where checkouts.contains(name) {
             lines.append("for module in . examples; do limits \(jobs) \(gigabytes * 1000) >> \"\(at(name))/$module/.bazelrc.user\"; done")
         }
+        // A Bazel server keeps the priority it was started with, and so does all it runs: the job's own, started by an
+        // earlier step, would build above macOS. Each lane starts its own.
+        lines.append("for module in . examples; do (cd \"$module\" && bazel shutdown); done")
         return lines.joined(separator: "\n") + "\n"
     }
 }
