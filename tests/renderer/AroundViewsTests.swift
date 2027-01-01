@@ -341,3 +341,159 @@ func checkViewsOfSeveralGone(_ mock: MockRenderer) {
     rows.models[0].count = 1
     expect(!runtime.wantsFrame, "what it observed asks for nothing now")
 }
+
+/// Views whose body can be the view itself, or another that leads back to
+/// it, as an outline's rows are. Each case has types of its own (`Case`): what
+/// a view is, is found once for its type, whichever is asked first.
+private struct Nested<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 { Nested(depth: depth - 1) } else { Text("Leaf") }
+    }
+}
+private struct LeafFirst<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth == 0 { Text("Leaf") } else { LeafFirst(depth: depth - 1) }
+    }
+}
+private struct Twins<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 {
+            Twins(depth: depth - 1)
+        } else {
+            Text("Left")
+            Text("Right")
+        }
+    }
+}
+/// Two that lead to each other, both ending in two views.
+private struct Even<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 {
+            Odd<Case>(depth: depth - 1)
+        } else {
+            Text("Left")
+            Text("Right")
+        }
+    }
+}
+private struct Odd<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 {
+            Even<Case>(depth: depth - 1)
+        } else {
+            Text("Up")
+            Text("Down")
+        }
+    }
+}
+/// The same, but the second ends in one view.
+private struct Ends<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 {
+            Single<Case>(depth: depth - 1)
+        } else {
+            Text("Left")
+            Text("Right")
+        }
+    }
+}
+private struct Single<Case>: View {
+    let depth: Int
+    var body: some View {
+        if depth > 0 { Ends<Case>(depth: depth - 1) } else { Text("Leaf") }
+    }
+}
+/// Two ways on, both to the same view.
+private struct Fork<Next: View>: View {
+    let next: Next
+    var left = true
+    var body: some View {
+        if left { next } else { next }
+    }
+}
+/// Twelve that can each show every one of the twelve.
+private struct Web<Case>: View {
+    let way: [Int]
+    private var on: [Int] { Array(way.dropFirst()) }
+    var body: some View {
+        switch way.first {
+        case 0: Web<Int8>(way: on)
+        case 1: Web<Int16>(way: on)
+        case 2: Web<Int32>(way: on)
+        case 3: Web<Int64>(way: on)
+        case 4: Web<UInt8>(way: on)
+        case 5: Web<UInt16>(way: on)
+        case 6: Web<UInt32>(way: on)
+        case 7: Web<UInt64>(way: on)
+        case 8: Web<Float>(way: on)
+        case 9: Web<Double>(way: on)
+        case 10: Web<Bool>(way: on)
+        case 11: Web<String>(way: on)
+        default: Pair()
+        }
+    }
+}
+private struct Pair: View {
+    var body: some View {
+        Text("Left")
+        Text("Right")
+    }
+}
+
+/// A view that shows itself is drawn wherever it stands, and is several views
+/// only if all it can end in are.
+@MainActor
+func checkViewsThatShowThemselves(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    func show(_ view: some View) -> HostFrame {
+        runtime.installRootView { view }
+        runtime.start(host: StubHost(), width: 390, height: 844)
+        var n = 0; while runtime.wantsFrame && n < 40 { runtime.renderFrame(); n += 1 }
+        return HostFrame(runtime.retainedTree ?? mock.lastTree!)
+    }
+    /// How many frames of a width a stack gives the view: one around the one
+    /// view, or one around each of its views.
+    func frames(_ view: some View) -> Int {
+        flatNodes(show(VStack { Text("Top"); view.frame(width: 135) }).root) { $0.width == 135 }.count
+    }
+    func leaves(_ view: some View) -> Int { countFlatTexts(show(view).root, "Leaf") }
+
+    enum A {}; enum B {}; enum C {}; enum D {}; enum E {}; enum F {}; enum G {}; enum H {}; enum I {}
+    expect(frames(Nested<A>(depth: 2)) == 1, "a view that shows itself and ends in one view is one view")
+    expect(frames(LeafFirst<A>(depth: 2)) == 1, "the same, its end named first")
+    expect(frames(Twins<A>(depth: 2)) == 2, "one that ends in two is two")
+    expect(frames(Even<A>(depth: 1)) == 2, "two that show each other and end in two views are two")
+    expect(frames(Odd<A>(depth: 0)) == 2, "the second of them, asked after the first")
+    expect(frames(Odd<B>(depth: 1)) == 2, "and asked first")
+    expect(frames(Even<B>(depth: 2)) == 2, "the first of them, asked second")
+    // One of the two can end in one view, so neither is always two.
+    expect(frames(Ends<A>(depth: 1)) == 1, "a pair of which one ends in one view, from the other")
+    expect(frames(Single<A>(depth: 2)) == 1, "and from that one")
+    expect(frames(Single<B>(depth: 0)) == 1, "that one asked first")
+    expect(frames(Ends<B>(depth: 1)) == 1, "and then the other")
+    expect(frames(Ends<B>(depth: 0)) == 1, "the other, where it ends in two: still not always two")
+
+    // Each view is asked about once, however many ways lead to it: asked
+    // again for each way, neither of these would end in a lifetime.
+    func two<V: View>(_ view: V) -> Fork<Fork<V>> { Fork(next: Fork(next: view)) }
+    func eight<V: View>(_ view: V) -> some View { two(two(two(two(view)))) }
+    expect(frames(eight(eight(eight(eight(Pair()))))) == 2, "a view at the end of many forks is two")
+    expect(frames(Web<Bool>(way: [0, 11, 5, 11])) == 2, "a view among twelve that all show each other is two")
+    expect(frames(Web<Int32>(way: [])) == 2, "and another of them")
+
+    // Each place asks whether what a modifier is on is several views.
+    expect(leaves(Nested<B>(depth: 2).padding()) == 1, "the window shows it")
+    expect(leaves(ScrollView { Nested<C>(depth: 2).padding() }) == 1, "a scroll view does")
+    expect(leaves(List { Nested<D>(depth: 2).padding() }) == 1, "a list does")
+    expect(leaves(NavigationStack { Nested<E>(depth: 2).padding() }) == 1, "a navigation stack does")
+    expect(leaves(Text("Under").sheet(isPresented: .constant(true)) { Nested<F>(depth: 2).padding() }) == 1, "a sheet does")
+    expect(leaves(Text("Under").fullScreenCover(isPresented: .constant(true)) { Nested<G>(depth: 2).padding() }) == 1, "a cover does")
+    expect(leaves(Text("Under").popover(isPresented: .constant(true)) { Nested<H>(depth: 2).padding() }) == 1, "a popover does")
+    expect(leaves(Text("Under").overlay { Nested<I>(depth: 2).padding() }) == 1, "an overlay does")
+}
