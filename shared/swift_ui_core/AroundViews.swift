@@ -137,7 +137,7 @@ func _mayStandForSeveral(_ view: any View) -> Bool {
         let kind = _viewKind(view)
         if kind.contains(.multi) { return true }
         guard kind.contains(.around), let modifier = view as? _AroundViews else {
-            return kind.isComposite && _bodyIsSeveral(type(of: view))
+            return kind.isComposite && _standsForSeveral(type(of: view))
         }
         if modifier._rule == .one { return false }
         view = modifier._oneView
@@ -174,7 +174,7 @@ func _severalViews(_ view: any View, _ ctx: BuildContext, whole: Bool = false) -
     // Its body is made here, each time, where its type says that it is
     // several views. One that may be one view (an `if`) is built as one, and
     // kept: a view that reads its state is then built again alone.
-    if kind.isComposite, _bodyIsSeveral(type(of: view)) {
+    if kind.isComposite, _standsForSeveral(type(of: view)) {
         // The body reads state but has no node of its own to build again:
         // what it reads counts for the view around it. With none, a write
         // builds the whole frame.
@@ -190,25 +190,33 @@ func _severalViews(_ view: any View, _ ctx: BuildContext, whole: Bool = false) -
     return nil
 }
 
-/// Whether the body of a view of the app's own is several views, by its type.
+/// Whether a view of the type is always several. For a view of the app's own,
+/// that is whether its body is.
+///
+/// A body can lead back to a view already asked about: an outline that shows
+/// itself, or two views that show each other. That adds nothing of its own,
+/// so such a view is several views if everything else it can be is. One that
+/// is not settles it for every view on the way there. A yes is certain only
+/// when the view asked first has its answer, and then for all that were seen.
 @MainActor
-private func _bodyIsSeveral(_ type: any View.Type) -> Bool {
+func _standsForSeveral(_ type: any View.Type) -> Bool {
     let id = ObjectIdentifier(type)
-    if let known = _bodiesOfSeveral[id] { return known }
-    func several<V: View>(_ type: V.Type) -> Bool { V.Body.self != Never.self && _standsForSeveral(V.Body.self) }
-    let answer = several(type)
-    _bodiesOfSeveral[id] = answer
+    if let known = _alwaysSeveral[id] { return known }
+    func body<V: View>(of type: V.Type) -> Bool { V.Body.self != Never.self && _standsForSeveral(V.Body.self) }
+    let first = _askedIfSeveral.isEmpty
+    guard _askedIfSeveral.insert(id).inserted else { return true }
+    let answer = (type as? any (_MultiView & View).Type)?._isSeveral ?? body(of: type)
+    if !answer { _alwaysSeveral[id] = false }
+    if first {
+        if answer { for seen in _askedIfSeveral { _alwaysSeveral[seen] = true } }
+        _askedIfSeveral = []
+    }
     return answer
 }
 
-@MainActor private var _bodiesOfSeveral: [ObjectIdentifier: Bool] = [:]
-
-/// Whether a view of the type is always several.
-@MainActor
-func _standsForSeveral(_ type: any View.Type) -> Bool {
-    if let multi = type as? any (_MultiView & View).Type { return multi._isSeveral }
-    return _bodyIsSeveral(type)
-}
+@MainActor private var _alwaysSeveral: [ObjectIdentifier: Bool] = [:]
+/// The types seen while one question is answered.
+@MainActor private var _askedIfSeveral: Set<ObjectIdentifier> = []
 
 /// What a scroll view shows, built: for what is around all of it.
 struct _BuiltContent {
