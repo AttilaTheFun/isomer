@@ -735,6 +735,78 @@ struct SnapshotRunner {
         }
     }
 
+    /// A tap on what is no control stays with a cover, a popover, a dialog
+    /// and an alert. One beside the panel closes a popover or a dialog;
+    /// an alert waits for a button, and has one of its own if given none.
+    @MainActor
+    static func checkPresentedTaps() {
+        enum Kind: CaseIterable { case cover, popover, dialog, alert, bare, field, item }
+        for kind in Kind.allCases {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var frames: [String: CGRect] = [:]
+                host.onText = { frames[$0] = $1 }
+                Renderer.bind(SheetRenderer())
+                var base = true, showing = true, presses = 0
+                let shown = Binding(get: { showing }, set: { showing = $0 })
+                runtime.installRootView {
+                    Text("Behind").sheet(isPresented: Binding(get: { base }, set: { base = $0 })) {
+                        switch kind {
+                        case .cover:
+                            Text("Sheet").fullScreenCover(isPresented: shown) {
+                                VStack(spacing: 40) { Text("Label"); Button("Press") { presses += 1 } }
+                            }
+                        case .popover:
+                            Text("Sheet").popover(isPresented: shown) {
+                                VStack(spacing: 40) { Text("Label"); Button("Press") { presses += 1 } }
+                            }
+                        case .alert:
+                            Text("Sheet").alert("Label", isPresented: shown) { Button("Press") { presses += 1 } }
+                        case .bare:
+                            Text("Sheet").alert("Label", isPresented: shown) {}
+                        case .field:
+                            Text("Sheet").alert("Label", isPresented: shown) { TextField("Name", text: .constant("")) }
+                        case .item:
+                            Text("Sheet").alert("Label", item: Binding(get: { showing ? 1 : nil }, set: { showing = $0 != nil })) { _ in
+                                Button("Press") { presses += 1 }
+                            }
+                        case .dialog:
+                            Text("Sheet").confirmationDialog("Label", isPresented: shown, titleVisibility: .visible) {
+                                Button("Press") { presses += 1 }
+                            }
+                        }
+                    }
+                }
+                runtime.start(host: host, width: 390, height: 800)
+                for _ in 0..<4 { host.time += 0.5; runtime.renderFrame() }
+                @MainActor func tap(_ x: Double, _ y: Double) {
+                    runtime.pointerEvent(kind: 0, x: x, y: y)
+                    runtime.pointerEvent(kind: 1, x: x, y: y)
+                    for _ in 0..<2 { host.time += 0.5; runtime.renderFrame() }
+                }
+                func check(_ ok: Bool, _ what: String) {
+                    if !ok { failures += 1; print("FAIL \(kind): \(what)") }
+                }
+                guard let label = frames["Label"], let press = frames[kind == .bare || kind == .field ? "OK" : "Press"] else { return check(false, "not shown") }
+                tap(label.midX, label.midY)
+                check(showing && base, "a tap on its text closed it")
+                tap(label.midX, (label.maxY + press.minY) / 2)
+                check(showing && base, "a tap between its text and its button closed it")
+                if kind == .cover || kind == .popover {
+                    tap(press.midX, press.midY)
+                    check(presses == 1 && showing && base, "its button takes a tap")
+                }
+                tap(5, 5)
+                check(showing == (kind != .popover && kind != .dialog) && base, "a tap in the window's corner")
+                if showing && kind != .cover {
+                    tap(press.midX, press.midY)
+                    check(!showing && base && presses == (kind == .bare || kind == .field ? 0 : 1), "its button closes it")
+                }
+            }
+        }
+    }
+
     @MainActor
     static func checkSheetTaps() {
         let runtime = Runtime()
@@ -881,6 +953,7 @@ struct SnapshotRunner {
         checkCoveredDetail()
         checkSheetDrag()
         checkSheetTaps()
+        checkPresentedTaps()
         checkMenuParts()
         checkControlGroupInMenu()
 

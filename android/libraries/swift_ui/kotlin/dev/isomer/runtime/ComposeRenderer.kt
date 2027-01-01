@@ -3730,6 +3730,8 @@ private fun IsoPresentation(n: UNode) {
     if (n.attrs.style == "alert") {
         val title = n.attrs.title
         val message = n.attrs.message
+        // A dialog goes at a tap beside it; an alert waits for a button.
+        val leaving = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = n.attrs.params.str("nodismiss") != "1")
         // The actions in Material's order, by their roles (the guest's
         // `Button(role: .cancel)`): two, one of them dismissive, sit side by
         // side at the dialog's end, the dismissive one first ("Later",
@@ -3746,6 +3748,7 @@ private fun IsoPresentation(n: UNode) {
             val (di, d) = dismissive.single()
             AlertDialog(
                 onDismissRequest = { events.send(dismiss, "") },
+                properties = leaving,
                 // Each with a Material text button's padding around its label.
                 confirmButton = { key(childKey(c, ci)) { IsoNode(c, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), boundedW = false, boundedH = false) } },
                 dismissButton = { key(childKey(d, di)) { IsoNode(d, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), boundedW = false, boundedH = false) } },
@@ -3756,6 +3759,7 @@ private fun IsoPresentation(n: UNode) {
         }
         AlertDialog(
             onDismissRequest = { events.send(dismiss, "") },
+            properties = leaving,
             confirmButton = {},
             title = if (title.isEmpty()) null else ({ Text(title) }),
             text = {

@@ -39,6 +39,8 @@ struct _PresentationModifier<PresentedContent: View> {
     /// A popover's attachment and arrow edge (PendingPresentation's).
     var popoverAttachment: String? = nil
     var popoverArrowEdge: String? = nil
+    /// An alert, not a dialog: only its buttons close it.
+    var waits = false
 
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -89,6 +91,12 @@ extension _PresentationModifier: _InternalPrimitiveView {
                 // Alert actions sit side by side (a bare tuple would stack in depth).
                 let actions = makeContent()
                 contentNode = buildNode(view: HStack(spacing: 24) { actions }, ctx: &contentCtx)
+                if waits { contentNode.presentationDismissDisabled = true }
+                // With no button of its own it has SwiftUI's, as a dialog has.
+                if tapTargets(contentNode).isEmpty {
+                    var ok = contentCtx.descend("ok")
+                    contentNode.children.append(buildNode(view: Button("OK") {}, ctx: &ok))
+                }
                 // SwiftUI dismisses an alert when any of its actions runs.
                 for (button, _) in tapTargets(contentNode) {
                     guard let action = button.tapAction else { continue }
@@ -202,7 +210,7 @@ extension View {
         let shown = Binding(get: { isPresented.wrappedValue && data != nil }, set: { isPresented.wrappedValue = $0 })
         return _PresentationModifier(
             child: self, isPresented: shown, style: .alert(title: title, message: messageText),
-            makeContent: { _ItemPresented(item: .constant(data), content: actions) }
+            makeContent: { _ItemPresented(item: .constant(data), content: actions) }, waits: true
         )
     }
 
@@ -217,7 +225,7 @@ extension View {
         let shown = Binding(get: { isPresented.wrappedValue && data != nil }, set: { isPresented.wrappedValue = $0 })
         return _PresentationModifier(
             child: self, isPresented: shown, style: .alert(title: title, message: ""),
-            makeContent: { _ItemPresented(item: .constant(data), content: actions) }
+            makeContent: { _ItemPresented(item: .constant(data), content: actions) }, waits: true
         )
     }
 
@@ -326,14 +334,14 @@ extension View {
     }
 
     nonisolated func _confirmationDialog<A: View, T>(
-        _ title: String, item: Binding<T?>, titleVisibility: Visibility,
+        _ title: String, item: Binding<T?>, titleVisibility: Visibility, waits: Bool = false,
         actions: @escaping (T) -> A, message: (T) -> String
     ) -> some View {
         let text = item.wrappedValue.map(message) ?? ""
         return _PresentationModifier(
             child: self, isPresented: _presenting(item),
             style: .alert(title: titleVisibility == .hidden ? "" : title, message: text),
-            makeContent: { _ItemPresented(item: item, content: actions) }
+            makeContent: { _ItemPresented(item: item, content: actions) }, waits: waits
         )
     }
 
@@ -461,7 +469,7 @@ extension View {
             child: self,
             isPresented: isPresented,
             style: .alert(title: title, message: messageText),
-            makeContent: actions
+            makeContent: actions, waits: true
         )
     }
 
@@ -476,7 +484,7 @@ extension View {
             child: self,
             isPresented: isPresented,
             style: .alert(title: title, message: ""),
-            makeContent: actions
+            makeContent: actions, waits: true
         )
     }
 }
@@ -581,7 +589,10 @@ func buildPresentationNode(
     let scrimBox = RenderNode.box(child: scrim)
     scrimBox.expandsWidth = true
     scrimBox.expandsHeight = true
-    if presentation.content.presentationDismissDisabled {
+    // (A cover has no outside: a tap beside its controls is its own.)
+    var covers = false
+    if case .cover = presentation.style { covers = true }
+    if covers || presentation.content.presentationDismissDisabled {
         scrimBox.blocksBackgroundTaps = true
     } else {
         scrimBox.tapAction = presentation.dismiss
@@ -666,6 +677,7 @@ func buildPresentationNode(
     case .popover:
         let panel = RenderNode.box(child: presentation.content)
         panel.padding = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+        panel.blocksBackgroundTaps = true // as a sheet's
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = 14
         panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.3), radius: 16, x: 0, y: 4)
@@ -698,6 +710,7 @@ func buildPresentationNode(
 
         let panel = RenderNode.box(child: column)
         panel.padding = EdgeInsets(top: 20, leading: 24, bottom: 20, trailing: 24)
+        panel.blocksBackgroundTaps = true // as a sheet's
         panel.background = [filledRect(Color.secondaryBackground)]
         panel.cornerRadius = 14
         panel.shadow = ShadowSpec(color: Color(white: 0, opacity: 0.3), radius: 24, x: 0, y: 6)

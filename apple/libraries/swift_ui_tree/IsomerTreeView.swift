@@ -3490,7 +3490,7 @@ struct TapDecorations: ViewModifier, NodeDecorating {
                     shown
                 }.buttonStyle(ReportedPressStyle { down in
                     if let press { send(press, down ? "1" : "0") }
-                }))
+                }).disabled(paramValue("disabled") == "1"))
             } else {
                 view = AnyView(view.contentShape(Rectangle()).onTapGesture(count: count) {
                     IsomerTreeBenchHook.onTapReceived?()

@@ -3030,14 +3030,11 @@ func checkToggleStyles(_ mock: MockRenderer) {
     let styled = flatNodes(frame.root) { param($0, "buttonToggle") != nil }
     expect(styled.count == 1 && findText(styled[0], "Styled") && styled[0].tap != nil,
            "the button-style toggle keeps its label and tap")
-    if let toggle = styled.first {
-        let markers = countFlatTexts(toggle, "style marker")
-        if markers == 0 {
-            print("XFAIL: button-style Toggle drops the outer ButtonStyle marker")
-        } else {
-            expect(false, "unexpected marker count \(markers), replace the known failure with a positive check")
-        }
-    }
+    expect(styled.first.map { countFlatTexts($0, "style marker") } == 1,
+           "the button-style toggle builds its enclosing ButtonStyle once")
+    checkAppStyledToggles(mock)
+    checkNestedPrimitiveToggleStyles(mock)
+    checkStyledTogglePress(mock)
     checkKeptToggleStyles(mock)
     checkKeptControlStyles(mock)
     checkButtonPresses(mock)
@@ -3093,6 +3090,241 @@ func checkToggleStyles(_ mock: MockRenderer) {
         frame.tap("Bold")
     }
     expect(Runtime.shared.partialMismatches == mismatches, "frames built in place match whole builds")
+}
+
+@MainActor
+private func checkNestedPrimitiveToggleStyles(_ mock: MockRenderer) {
+    // Each of the two controls should visit both styles exactly once.
+    // Cap the number of forwards even when a style sees itself again.
+    final class Probe {
+        var entries = [String]()
+        var writes = [Bool]()
+        var actions = [String]()
+        func enter(_ name: String) -> Bool {
+            entries.append(name)
+            return entries.count <= 4
+        }
+    }
+    struct Forward: PrimitiveButtonStyle {
+        let name: String
+        let probe: Probe
+        func makeBody(configuration: Configuration) -> some View {
+            if probe.enter(name) {
+                Button(configuration)
+            } else {
+                Text("Reentered " + name)
+            }
+        }
+    }
+    let probe = Probe()
+    let selected = Binding<Bool>(get: { probe.writes.last ?? false }, set: { probe.writes.append($0) })
+    Runtime.shared.installRootView {
+        VStack {
+            VStack {
+                Toggle("Target", isOn: selected).toggleStyle(.button)
+                Button("Sibling") { probe.actions.append("sibling") }
+            }
+            .buttonStyle(Forward(name: "Inner", probe: probe))
+            .buttonStyle(Forward(name: "Outer", probe: probe))
+            .buttonStyle(.plain)
+            Button("Outside") { probe.actions.append("outside") }
+        }
+        .buttonStyle(.borderless)
+    }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    let frame = HostFrame(mock.lastTree!)
+    expect(probe.entries == ["Inner", "Outer", "Inner", "Outer"],
+           "the Toggle consumes both styles once and restores them for its sibling, got \(probe.entries)")
+    let taps = flatNodes(frame.root) { $0.tap != nil }
+    expect(taps.count == 3 && taps.compactMap { param($0, "button") } == ["plain", "plain", "borderless"],
+           "the Toggle delegates to the next style and leaves the outside button unchanged")
+    let keys = ["Target", "Sibling", "Outside"].compactMap { frame.tapTarget($0) }
+    guard keys.count == 3 && Set(keys).count == 3 else {
+        return expect(false, "the Toggle and its siblings need distinct taps")
+    }
+    Runtime.shared.installTreeHandlers(frame.encoder.handlers)
+    Runtime.shared.hostViewEvent(id: keys[0], value: "")
+    expect(probe.writes == [true] && probe.actions.isEmpty, "the Toggle fires its own action once")
+    Runtime.shared.hostViewEvent(id: keys[1], value: "")
+    Runtime.shared.hostViewEvent(id: keys[2], value: "")
+    expect(probe.writes == [true] && probe.actions == ["sibling", "outside"],
+           "the Toggle leaves sibling actions independent")
+}
+
+@MainActor
+private func checkAppStyledToggles(_ mock: MockRenderer) {
+    struct Painted: ButtonStyle {
+        let marker: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(marker) }
+        }
+    }
+    struct Delegate: PrimitiveButtonStyle {
+        let trigger: String
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Button(trigger) { configuration.trigger() } }
+        }
+    }
+    struct Inert: PrimitiveButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+    struct Samples: View {
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                VStack {
+                    Toggle("Custom", isOn: $selected).toggleStyle(.button)
+                    Toggle("Inner", isOn: $selected).toggleStyle(.button).buttonStyle(.plain)
+                    Button("Sibling") {}
+                }
+                .buttonStyle(Painted(marker: selected ? "paint on" : "paint off"))
+                Toggle("Primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Trigger")).buttonStyle(.borderless)
+                Toggle("Inert", isOn: $selected).toggleStyle(.button).buttonStyle(Inert())
+                Toggle("Locked", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "locked style")).disabled(true)
+                Toggle("Locked primitive", isOn: $selected).toggleStyle(.button)
+                    .buttonStyle(Delegate(trigger: "Locked trigger")).disabled(true)
+                Toggle("Fixed", isOn: .constant(false)).toggleStyle(.button)
+                    .buttonStyle(Painted(marker: "fixed style"))
+            }
+        }
+    }
+    Runtime.shared.installRootView { Samples() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func frame() -> HostFrame { HostFrame(mock.lastTree!) }
+    func toggles(_ frame: HostFrame) -> [IsoFlat_Node] { flatNodes(frame.root) { param($0, "buttonToggle") != nil } }
+    let initial = frame()
+    let items = toggles(initial)
+    expect(items.count == 7 && items.compactMap { param($0, "toggleButtonStyle") } == ["plain"] &&
+           items.compactMap { param($0, "button") } == ["bordered"],
+           "an explicit inner style wins and only the built-in toggle uses native chrome")
+    expect(flatNodes(initial.root) { param($0, "button") == "borderless" && findText($0, "Trigger") }.count == 1,
+           "a primitive's nested Button takes the next enclosing style")
+    expect(initial.tapTarget("Primitive") == nil && initial.tapTarget("Trigger") != nil &&
+           initial.tapTarget("Inert") == nil, "only the primitive's own trigger activates it")
+    expect(items.filter { param($0, "pressable") == "1" }.count == 3 &&
+           items.contains { param($0, "disabled") == "1" && findText($0, "locked style") },
+           "app-styled buttons keep a single tap and disabled state")
+    func checkSelection(_ selected: Bool) {
+        let now = frame()
+        let current = toggles(now)
+        let marker = selected ? "paint on" : "paint off"
+        expect(countFlatTexts(now.root, marker) == 2 && now.tapTarget("Sibling") == initial.tapTarget("Sibling"),
+               "the custom toggle and its ordinary sibling each build the current style")
+        expect(current.map(\.key) == items.map(\.key) && current.map(\.tap) == items.map(\.tap) &&
+               now.tapTarget("Trigger") == initial.tapTarget("Trigger"), "selection preserves keys and tap targets")
+        expect(current.compactMap { param($0, "buttonToggle") } == Array(repeating: selected ? "1" : "0", count: 6) + ["0"],
+               "only writable bindings change selection")
+    }
+    checkSelection(false)
+    for label in ["Locked", "Locked trigger", "Fixed"] {
+        expect(frame().tap(label), "disabled and fixed controls have testable actions")
+        checkSelection(false)
+    }
+    for label in ["Custom", "Trigger"] {
+        let before = frame()
+        guard let tap = before.tapTarget(label) else { return expect(false, "missing custom action") }
+        Runtime.shared.installTreeHandlers(before.encoder.handlers)
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.hostViewEvent(id: tap, value: "")
+        Runtime.shared.renderFrame()
+        checkSelection(false)
+        frame().tap(label)
+        checkSelection(true)
+        frame().tap(label)
+        checkSelection(false)
+    }
+
+    struct Inherited: View {
+        @State private var locked = true
+        @State private var selected = false
+        var body: some View {
+            VStack {
+                Button("Change lock") { locked.toggle() }
+                VStack {
+                    Toggle("Inherited", isOn: $selected)
+                        .toggleStyle(.button)
+                        .buttonStyle(Painted(marker: "inherited style"))
+                }
+                .disabled(locked)
+            }
+        }
+    }
+    Runtime.shared.installRootView { Inherited() }
+    Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+    func checkInherited(locked: Bool, selected: Bool) {
+        let nodes = toggles(frame())
+        expect(nodes.count == 1 && nodes.contains { node in
+            param(node, "pressable") == "1" && findText(node, "inherited style") &&
+                (param(node, "disabled") == "1") == locked &&
+                param(node, "buttonToggle") == (selected ? "1" : "0")
+        }, "a custom toggle inherits the container's disabled state and keeps its selection")
+    }
+    checkInherited(locked: true, selected: false)
+    expect(frame().tap("Inherited"), "a disabled descendant has a testable action")
+    checkInherited(locked: true, selected: false)
+    frame().tap("Change lock")
+    checkInherited(locked: false, selected: false)
+    frame().tap("Inherited")
+    checkInherited(locked: false, selected: true)
+    frame().tap("Change lock")
+    checkInherited(locked: true, selected: true)
+    frame().tap("Inherited")
+    checkInherited(locked: true, selected: true)
+}
+
+/// The style sees the press on this Toggle alone. A release off the control
+/// leaves the binding alone. A release with an action changes it once.
+@MainActor
+private func checkStyledTogglePress(_ mock: MockRenderer) {
+    struct ShowsPress: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack { configuration.label; Text(configuration.isPressed ? "holding" : "resting") }
+        }
+    }
+    let runtime = Runtime.shared
+    var writes: [Bool] = []
+    let selection = Binding(get: { writes.last ?? false }, set: { writes.append($0) })
+    runtime.installRootView {
+        VStack {
+            Toggle("First", isOn: selection).toggleStyle(.button)
+            Toggle("Other", isOn: .constant(false)).toggleStyle(.button)
+        }.buttonStyle(ShowsPress())
+    }
+    runtime.start(host: StubHost(), width: 390, height: 844)
+    var frame = HostFrame(mock.lastTree!)
+    func target(_ label: String) -> IsoFlat_Node? {
+        flatNodes(frame.root) { param($0, "buttonToggle") != nil && findText($0, label) }.first
+    }
+    guard let first = target("First"), let press = param(first, "press"), let tap = first.tap else {
+        return expect(false, "a styled button toggle sends its press and activation separately")
+    }
+    func event(_ key: String, _ value: String) {
+        runtime.installTreeHandlers(frame.encoder.handlers)
+        runtime.hostViewEvent(id: key, value: value)
+        runtime.renderFrame()
+        frame = HostFrame(mock.lastTree!)
+    }
+    func verify(_ down: Bool, _ changes: [Bool]) {
+        let selected = changes.last ?? false
+        expect(writes == changes && target("First").map {
+            param($0, "press") == press && param($0, "buttonToggle") == (selected ? "1" : "0") &&
+                findText($0, down ? "holding" : "resting")
+        } == true, "a style observes press changes independently of selection")
+        expect(target("Other").map { findText($0, "resting") } == true, "the other Toggle stays up")
+    }
+    verify(false, [])
+    event(press, "1")
+    verify(true, [])
+    event(press, "0")
+    verify(false, [])
+    event(press, "1")
+    verify(true, [])
+    event(tap, "")
+    verify(true, [true])
+    event(press, "0")
+    verify(false, [true])
 }
 
 /// `configuration.isPressed`: read by a style or by a view it makes, true

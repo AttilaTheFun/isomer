@@ -35,6 +35,57 @@ extension StorybookHeadlessTests {
             }
         }
 
+        private struct EnabledProbe: View {
+            @Environment(\.isEnabled) private var enabled
+            let report: (Bool) -> Void
+            var body: some View {
+                Color.red.frame(width: 28, height: 28).onAppear { report(enabled) }
+            }
+        }
+
+        private struct LabelOnly: ButtonStyle {
+            func makeBody(configuration: Configuration) -> some View { configuration.label }
+        }
+
+        @Test func styledToggleLabelEnabled() async throws {
+            for disabled in [false, true] {
+                var sdk: Bool?
+                let control = Toggle(isOn: .constant(true)) {
+                    EnabledProbe { sdk = $0 }
+                }
+                .toggleStyle(.button)
+                .buttonStyle(LabelOnly())
+                .disabled(disabled)
+                _ = try await coverage(control)
+                let expected = try #require(sdk as Bool?)
+                #expect(expected == !disabled)
+                for custom in [false, true] {
+                    var observed: Bool?
+                    BridgedViewRegistry.shared.register("toggleEnabledProbe") { _, _, _ in
+                        AnyView(EnabledProbe { observed = $0 })
+                    }
+                    var label = Wire_Node()
+                    label.kind = .hostView
+                    label.view = "bridge:toggleEnabledProbe"
+                    var owner = Wire_Node()
+                    owner.kind = .box
+                    owner.tap = "activate"
+                    owner.params = [param("buttonToggle", "1")]
+                    if disabled { owner.params.append(param("disabled", "1")) }
+                    if custom {
+                        owner.params.append(param("pressable", "1"))
+                    } else {
+                        owner.params += [param("button", "borderedProminent"), param("toggleButtonStyle", "plain")]
+                    }
+                    owner.ch = [label]
+                    let root = try tree(owner)
+                    _ = try await coverage(IsomerTreeView(root: root, send: { _, _ in }))
+                    let actual = try #require(observed as Bool?)
+                    #expect(actual == expected, "custom \(custom), disabled \(disabled)")
+                }
+            }
+        }
+
         @Test func views() async throws {
             // A Color built as a view collapses into a plain fill with no edges.
             var node = box()
@@ -85,15 +136,19 @@ extension StorybookHeadlessTests {
             return pair
         }
 
-        private func same(_ node: Wire_Node, _ apple: some View, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        private func tree(_ node: Wire_Node) throws -> PatchedNode {
             var op = Wire_PatchOp()
             op.path = ""
             op.node = node
             var patch = Wire_Patch()
             patch.ops = [op]
-            let tree = try #require(FlatPatchTree.apply(patch: [UInt8](try patch.serializedData()), to: nil))
+            return try #require(FlatPatchTree.apply(patch: [UInt8](try patch.serializedData()), to: nil))
+        }
+
+        private func same(_ node: Wire_Node, _ apple: some View, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            let root = try tree(node)
             let expected = try await coverage(apple)
-            let actual = try await coverage(IsomerTreeView(root: tree, send: { _, _ in }))
+            let actual = try await coverage(IsomerTreeView(root: root, send: { _, _ in }))
             #expect(actual == expected, sourceLocation: sourceLocation)
         }
 

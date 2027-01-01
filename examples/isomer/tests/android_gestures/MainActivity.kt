@@ -3,6 +3,7 @@ package dev.isomer.gesturetest
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -102,6 +103,36 @@ class MainActivity : ComponentActivity() {
                 case("slider, tapped", slider("editing" to "1"), edit) { down(); up() }
                 case("slider, taken away", slider("editing" to "1"), edit) { down(); move(30f, 0f); move(60f, 0f); cancel() }
                 case("slider, an app that doesn't ask", slider(), listOf("slider=number")) { down(); move(30f, 0f); up() }
+                // An alert waits for a button and a dialog goes at a tap beside
+                // it. Android's Back closes either. Each is a window of its own.
+                fun asking(vararg rest: Pair<String, String>) = UNode(NodeAttrs().apply { kind = "stack"; axis = "z" }, listOf(
+                    node(200.0) {}, UNode(NodeAttrs().apply {
+                        kind = "presentation"; style = "alert"; title = "Sure?"; dismiss = "dismiss"; params = Params.of(*rest)
+                    }, listOf(node(40.0) { tap = "tap" }))))
+                val own = window.decorView
+                fun opened() = android.view.inspector.WindowInspector.getGlobalWindowViews().last().also {
+                    if (it === own) wrong += "an alert opened no window"
+                }
+                suspend fun beside() {
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, -40f, -40f, 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        opened().dispatchTouchEvent(event)
+                        event.recycle()
+                        frames()
+                    }
+                }
+                suspend fun back() {
+                    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                        opened().dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+                        frames()
+                    }
+                }
+                case("a tap beside a dialog", asking(), listOf("dismiss=")) { beside() }
+                case("a tap beside an alert", asking("nodismiss" to "1"), emptyList()) { beside() }
+                case("Back on a dialog", asking(), listOf("dismiss=")) { back() }
+                case("Back on an alert", asking("nodismiss" to "1"), listOf("dismiss=")) { back() }
                 // Not gestures, but this app is where CI runs the renderers'
                 // Kotlin by itself: a split view whose window gets narrow and
                 // wide, and the texts' colours (TextColors.kt).
