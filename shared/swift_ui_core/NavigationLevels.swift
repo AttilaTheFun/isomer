@@ -39,7 +39,7 @@
 
 /// One navigation level's last build, kept while it stays on its stack.
 final class _KeptNavigationLevel {
-    /// Its key (`NavigationState.levelKeys`) and its place ("<stack>/level<i>").
+    /// Its key (`NavigationState.levelKeys`) and its place (the stack's `levelPlace`).
     let key: String
     let path: String
     /// Its content as built (under a bottom bar, when it shows one).
@@ -230,7 +230,7 @@ extension NavigationState {
 }
 
 extension Runtime {
-    /// Builds a navigation level (`ctx` at "<stack>/level<i>"), as the top
+    /// Builds a navigation level (`ctx` at the stack's `levelPlace`), as the top
     /// or hidden, keeping what its build made the way a composite's build
     /// keeps it: handed to the build around it (a hidden level's
     /// registrations with chrome off), and returned as the level kept.
@@ -429,7 +429,7 @@ extension NavigationStack {
                 nav.keptLevels[key] = nil
                 continue
             }
-            var sub = ctx.descend("level\(index)")
+            var sub = ctx.descend(nav.levelPlace(index))
             sub.navigation = nav
             sub.navigationLevel = index
             runtime.hiddenNavigationLevelPathsBuilding.insert(sub.path)
@@ -455,12 +455,12 @@ extension NavigationStack {
         nav.hiddenLevelKeys = hiddenKeys
         // Where its levels are, for a view built again alone in one.
         let stackPath = ctx.path
-        for path in nav.levelPaths where !(first...top).contains(where: { stackPath + "/level\($0)" == path }) {
+        for path in nav.levelPaths where !(first...top).contains(where: { stackPath + "/" + nav.levelPlace($0) == path }) {
             runtime.navigationLevelRefs[path] = nil
         }
         nav.levelPaths = []
         for index in first...top {
-            let path = stackPath + "/level\(index)"
+            let path = stackPath + "/" + nav.levelPlace(index)
             if let level = nav.keptLevels[keys[index]] {
                 runtime.navigationLevelRefs[path] = _KeptNavigationLevelRef(level)
                 nav.levelPaths.insert(path)
