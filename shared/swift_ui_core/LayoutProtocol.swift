@@ -330,12 +330,7 @@ extension _LayoutView: _InternalPrimitiveView {
         }
         node.children = buildChildren(of: content, ctx: &sub)
         if let axis {
-            for child in node.children {
-                if case .spacer = child.kind {
-                    child.pinRebuildSite()
-                    child.spacerAxis = axis == .horizontal ? .horizontal : .vertical
-                }
-            }
+            for child in node.children { child.orient(along: axis == .horizontal ? .horizontal : .vertical) }
         }
         return node
     }

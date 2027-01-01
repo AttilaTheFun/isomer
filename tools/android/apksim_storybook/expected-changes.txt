@@ -3,5 +3,11 @@
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
 
-# An inline picker in a section shows its label, as the first of its rows.
+# A new story: dividers, in columns and in rows.
+new layout.dividers
+
+# The inline picker shows its label above its rows.
 changed controls.inline
+
+# A new story: the DatePicker's styles.
+new controls.datestyle

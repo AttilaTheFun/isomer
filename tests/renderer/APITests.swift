@@ -2851,6 +2851,7 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkScaledMaterialHeadline()
     checkRetainedMaterialHeadline()
     checkToolbarVisibility(mock)
+    checkDividers(mock)
     checkTabBadges(mock)
     checkFieldEditor(mock)
     checkGeometryReaderPlacement(mock)

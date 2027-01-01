@@ -4999,9 +4999,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (isSplit && i === 0) inSidebar++;
         // A frame's own size is its child's to fill (a 1pt hairline is
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
-        const sizedBefore = sizedByFrame;
+        // Nor has one behind or over a box, which is as large as the box
+        // (`Divider().overlay(.red)`).
+        const sizedBefore = sizedByFrame, layered = !!(c.params && c.params.layer);
         sizedByFrame = n.k === "box"
-          ? { w: n.width != null, h: n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
+          ? { w: layered || n.width != null, h: layered || n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
         const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
         [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
@@ -5202,8 +5204,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (n.min != null) { s.minWidth = n.min; s.minHeight = n.min; }
         return h("div", props);
       case "divider":
-        s.alignSelf = "stretch";
-        s.flex = "0 0 1px";
+        // Upright in a row (it grows down), its modifiers' boxes columns.
+        if (n.growH && !n.growW) {
+          s.width = 1;
+          s.flex = parentAxis === "h" ? "0 0 1px" : "1 1 auto";
+          s.alignSelf = parentAxis === "h" ? "stretch" : "center";
+        } else {
+          s.alignSelf = parentAxis === "z" ? "center" : "stretch";
+          s.height = 1;
+          s.flex = "0 0 1px";
+        }
         s.background = "rgba(120,120,128,0.3)";
         return h("div", props);
       case "scroll":

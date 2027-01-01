@@ -31,12 +31,7 @@ extension VStack: _PrimitiveView {
         var sub = ctx.descend("V")
         sub.env.containerAlignment = ContainerAlignment(horizontal: alignment)
         node.children = buildChildren(of: content, ctx: &sub)
-        for child in node.children {
-            if case .spacer = child.kind {
-                child.pinRebuildSite()
-                child.spacerAxis = .vertical
-            }
-        }
+        for child in node.children { child.orient(along: .vertical) }
         return node
     }
 }
@@ -74,12 +69,7 @@ extension HStack: _PrimitiveView {
         var sub = ctx.descend("H")
         sub.env.containerAlignment = ContainerAlignment(vertical: alignment)
         node.children = buildChildren(of: content, ctx: &sub)
-        for child in node.children {
-            if case .spacer = child.kind {
-                child.pinRebuildSite()
-                child.spacerAxis = .horizontal
-            }
-        }
+        for child in node.children { child.orient(along: .horizontal) }
         return node
     }
 }
@@ -133,6 +123,38 @@ extension Spacer: _PrimitiveView {
 
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         RenderNode(kind: .spacer(minLength))
+    }
+}
+
+extension RenderNode {
+    /// Told the axis of the stack it is in: a spacer, which grows along it,
+    /// and a divider, in modifiers or not, which lies across it.
+    func orient(along axis: StackAxis) {
+        if case .spacer = kind {
+            pinRebuildSite()
+            spacerAxis = axis
+            return
+        }
+        guard let line else { return }
+        var node = self
+        while node !== line {
+            node.pinRebuildSite()
+            node = node.children[0]
+        }
+        line.pinRebuildSite()
+        line.spacerAxis = axis
+    }
+
+    /// The divider this node is, or its modifiers are around.
+    var line: RenderNode? {
+        var node = self
+        while true {
+            switch node.kind {
+            case .divider: return node
+            case .box where node.children.count == 1: node = node.children[0]
+            default: return nil
+            }
+        }
     }
 }
 
