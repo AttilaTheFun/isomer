@@ -904,3 +904,15 @@ own changes, and this page gathers them.
   grows on its axis. A background behind one may be lower than it was.
 - **`.fixedSize()` counts on Linux and Windows,** where it was ignored in an
   app drawn by its host: text that was wrapped there can be one line.
+- **`.onAppear` and `.task` around an `if` in a `Tab` wait for a view**, as in
+  a window and as in SwiftUI; they ran at once. A tab that loads what it shows
+  with the `.task` around an empty `if` stays empty for good: show something
+  meanwhile, or put it in a `ZStack` and the `.task` around that. Several
+  views in a `Tab` stand one below the other, where they overlapped.
+- **Around all an `.overlay`, a `.background` or a `.mask` shows they run at
+  once**, without a view too, and not again as views come and go, as in
+  SwiftUI.
+- **Several views in an `.overlay` or a `.background` are centred on each
+  other, and placed by its alignment as one**, as in SwiftUI; each was placed
+  by itself. For views that share the corner, put them in a
+  `ZStack(alignment:)`. In a `.mask` they stand one below the other.

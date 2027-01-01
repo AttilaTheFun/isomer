@@ -265,6 +265,12 @@ func checkAroundWholeContent(_ mock: MockRenderer) {
         ("a sideways scroll view", whole, { view in AnyView(ScrollView(.horizontal) { view }) }),
         ("a styled one in a scroll view", whole, { view in AnyView(ScrollView { view.font(.title).buttonStyle(.bordered) }) }),
         ("a sheet", whole, { view in AnyView(Shower(content: view)) }),
+        ("an overlay", whole, { view in AnyView(Color.clear.overlay { view }) }),
+        ("a styled one in an overlay", whole, { view in AnyView(Color.clear.overlay(alignment: .top) { view.font(.title) }) }),
+        ("a background", whole, { view in AnyView(Color.clear.background { view }) }),
+        ("a mask", whole, { view in AnyView(Color.red.mask { view }) }),
+        ("a tab", byViews, { view in AnyView(TabView { Tab("One", systemImage: "star") { view } }) }),
+        ("an overlay beside another", byViews, { view in AnyView(Color.clear.overlay { Text("x"); view }) }),
         ("a cover", whole, { view in AnyView(Shower(content: view, covers: true)) }),
     ]
     for (name, wanted, make) in places {

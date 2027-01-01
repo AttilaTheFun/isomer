@@ -1481,7 +1481,7 @@ func appendChildrenByKind(
     // through what follows here.)
     let runtime = Runtime.shared
     let whole = runtime.buildingWholeContent
-    if whole { runtime.buildingWholeContent = false }
+    if whole != .no { runtime.buildingWholeContent = .no }
     let kind = _viewKind(view)
     if kind.contains(.multi), let multi = view as? _MultiView {
         for entry in multi.childViews() {
@@ -1512,7 +1512,7 @@ func appendChildrenByKind(
             appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
             return
         }
-        if _mayStandForSeveral(view), let several = _severalViews(view, ctx, whole: whole) {
+        if _mayStandForSeveral(view), let several = _severalViews(view, ctx, whole: whole != .no) {
             for (place, once) in several.once.reversed() {
                 var sub = ctx.descend(place)
                 _ = buildNode(view: once, ctx: &sub)
@@ -1522,14 +1522,14 @@ func appendChildrenByKind(
                 var sub = ctx.descend(place)
                 appendChildren(of: each, ctx: &sub, into: &parts)
             }
-            if several.life.isEmpty {
+            guard !several.life.isEmpty else {
                 result += parts
-            } else {
-                var sub = ctx.descend("whole")
-                var all: any View = _BuiltContent(node: _column(of: parts))
-                for (index, modifier) in several.life.enumerated() { all = modifier._around(all, all: sub.path + "/\(index)") }
-                result.append(buildNode(view: all, ctx: &sub))
+                return
             }
+            var sub = ctx.descend("whole")
+            var all: any View = _BuiltContent(node: whole == .over ? _layers(of: parts) : _column(of: parts))
+            for (index, modifier) in several.life.enumerated() { all = modifier._around(all, all: sub.path + "/\(index)") }
+            result.append(buildNode(view: all, ctx: &sub))
             return
         }
     }
@@ -1572,8 +1572,26 @@ func appendChildrenByKind(
 /// around all of it is around it as one (AroundViews.swift).
 @MainActor
 func buildColumn(of view: any View, ctx: inout BuildContext, whole: Bool = false) -> RenderNode {
-    Runtime.shared.buildingWholeContent = whole
+    Runtime.shared.buildingWholeContent = whole ? .below : .no
     return _column(of: buildChildren(of: view, ctx: &ctx))
+}
+
+/// What an overlay or a background shows: one view as it is, and several over
+/// each other, as a `ZStack` has them, which the alignment then places as one
+/// (measured on iOS 27.2). What is around all of it is around it as one.
+@MainActor
+func buildLayers(of view: any View, ctx: inout BuildContext) -> [RenderNode] {
+    Runtime.shared.buildingWholeContent = .over
+    let parts = buildChildren(of: view, ctx: &ctx)
+    return parts.count > 1 ? [_layers(of: parts)] : parts
+}
+
+@MainActor
+private func _layers(of parts: [RenderNode]) -> RenderNode {
+    if parts.count == 1 { return parts[0] }
+    let layers = RenderNode(kind: .stack(.depth))
+    layers.children = parts
+    return layers
 }
 
 @MainActor

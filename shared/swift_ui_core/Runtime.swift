@@ -673,9 +673,9 @@ package final class Runtime {
     /// Non-zero while a level kept hidden builds or makes its registrations
     /// again: chrome registrations are not made then.
     var hiddenNavigationLevelDepth = 0
-    /// The view about to be built is all a scroll view or a sheet shows
-    /// (`buildColumn(of:ctx:whole:)`), until that view has asked.
-    var buildingWholeContent = false
+    /// The view about to be built is all a scroll view, a sheet or an overlay
+    /// shows, until that view has asked.
+    var buildingWholeContent = _WholeContent.no
     /// The hidden levels' places: the last whole frame's, those of the
     /// whole frame being built, and those the appearances were last
     /// reconciled with.
