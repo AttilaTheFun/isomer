@@ -74,7 +74,10 @@ private func isFlexibleByKind(_ node: RenderNode, along axis: StackAxis, pass: I
     switch node.kind {
     case .spacer:
         return node.spacerAxis == nil || node.spacerAxis == axis
-    case .divider, .text, .hostView:
+    case .divider:
+        // As long as its stack is across.
+        return axis == (node.spacerAxis == .horizontal ? .vertical : .horizontal)
+    case .text, .hostView:
         return false
     case .scroll(let scrollAxis):
         // A vertical scroll takes the space it is offered both ways; a

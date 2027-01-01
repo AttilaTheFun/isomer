@@ -5185,8 +5185,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (n.min != null) { s.minWidth = n.min; s.minHeight = n.min; }
         return h("div", props);
       case "divider":
-        s.alignSelf = "stretch";
-        s.flex = "0 0 1px";
+        // Upright in a row (it grows down), its modifiers' boxes columns.
+        if (n.growH && !n.growW) {
+          s.width = 1;
+          s.flex = parentAxis === "h" ? "0 0 1px" : "1 1 auto";
+          s.alignSelf = parentAxis === "h" ? "stretch" : "center";
+        } else {
+          s.alignSelf = parentAxis === "z" ? "center" : "stretch";
+          s.height = 1;
+          s.flex = "0 0 1px";
+        }
         s.background = "rgba(120,120,128,0.3)";
         return h("div", props);
       case "scroll":

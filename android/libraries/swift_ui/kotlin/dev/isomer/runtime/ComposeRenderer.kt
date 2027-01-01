@@ -149,6 +149,7 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -898,12 +899,24 @@ private fun greedyChild(c: UNode, vertical: Boolean): Boolean {
     // fits. (Which other is chosen, only its layout knows.)
     if (j.params.has("fits")) return c.children.firstOrNull()?.let { it.attrs.view == "navstack" && greedyChild(it, vertical) } == true
     if (!j.let { if (vertical) it.growH else it.growW }) return false
+    // A line is as long as its stack is across.
+    if (kind == "divider") return true
     // A GeometryReader takes all it is offered, on both axes.
     if (c.holdsReader) return true
     if (kind != "box" && kind != "stack") return false
     return c.children.any { child ->
         child.attrs.params.has("layer") != true && greedyChild(child, vertical)
     }
+}
+
+/** A divider in a row: it grows down, not across. */
+private fun isUpright(line: NodeAttrs): Boolean = line.growH && !line.growW
+
+/** Whether `c` is a row's line, in its modifiers' boxes or not. */
+private fun holdsUpright(c: UNode): Boolean {
+    var at = c
+    while (at.attrs.kind == "box" && at.attrs.height == null) at = at.children.singleOrNull { !it.attrs.params.has("layer") } ?: return false
+    return at.attrs.kind == "divider" && isUpright(at.attrs)
 }
 
 /** Whether a grid's cell takes the room its row and column can give it: a
@@ -988,6 +1001,7 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
     val vertical = j.alignV
     val children = n.children
     val greedy = children.map { c -> greedyChild(c, vertical = false) && bw }
+    val upright = children.map { c -> holdsUpright(c) }
     Layout(
         content = {
             CompositionLocalProvider(LocalOverflowAlignment provides boxAlign(j)) {
@@ -1008,11 +1022,15 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         val spacers = (0 until count).filter { greedy[it] && children[it].attrs.kind == "spacer" }
         val held = if (bounded) spacers.sumOf { children[it].attrs.min.orElse(0.0).dp.roundToPx() }.coerceAtMost(remaining) else 0
         remaining -= held
+        // With no height to fill, a line is as tall as the views beside it:
+        // measured last, its width held back.
+        val lines = if (constraints.hasBoundedHeight) emptyList() else (0 until count).filter { upright[it] && !greedy[it] }
+        if (bounded) remaining = (remaining - lines.sumOf { measurables[it].maxIntrinsicWidth(childHeight) }).coerceAtLeast(0)
         // Fixed and wrapping children: the higher `.layoutPriority` first
         // (offered what the lower ones' minimums leave), and within one
         // priority the least flexible first.
         val priority = children.map { it.attrs.params.str("layoutPriority")?.toDoubleOrNull() ?: 0.0 }
-        val flexible = (0 until count).filter { !greedy[it] }.sortedWith(
+        val flexible = (0 until count).filter { !greedy[it] && it !in lines }.sortedWith(
             compareByDescending<Int> { priority[it] }.thenBy { i ->
                 val mm = measurables[i]
                 mm.maxIntrinsicWidth(childHeight) - mm.minIntrinsicWidth(childHeight)
@@ -1056,6 +1074,10 @@ private fun IsoHStack(n: UNode, m: Modifier, bw: Boolean, bh: Boolean) {
         share(others)
         remaining += held
         share(spacers)
+        if (lines.isNotEmpty()) {
+            val tall = placeables.maxOfOrNull { it?.height ?: 0 }?.takeIf { it > 0 } ?: 10.dp.roundToPx()
+            for (i in lines) placeables[i] = measurables[i].measure(Constraints(0, constraints.maxWidth, 0, tall))
+        }
         val width = if (constraints.hasBoundedWidth && (greedyIndices.isNotEmpty() || j.growW)) constraints.maxWidth
             else (placeables.sumOf { it?.width ?: 0 } + gaps).coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (placeables.maxOfOrNull { it?.height ?: 0 } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -1572,7 +1594,7 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             }
         }
         "spacer" -> Spacer(m.size(j.min.orElse(0.0).dp))
-        "divider" -> HorizontalDivider(m.fillMaxWidth())
+        "divider" -> if (isUpright(j)) VerticalDivider(m.fillMaxHeight()) else HorizontalDivider(m.fillMaxWidth())
         "scroll" -> {
             val horizontal = j.axis == "h"
             if (horizontal) {

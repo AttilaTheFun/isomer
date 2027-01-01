@@ -58,5 +58,19 @@ for (const [name, [tree, expected]] of Object.entries(cases)) {
   check("a vertical scroll's overflow", [found.style.overflowX, found.style.overflowY], ["hidden", "auto"]);
 }
 
+// A divider: across a column, upright in a row (it grows down), in its
+// modifiers' boxes too, whose content is a column.
+for (const [name, tree, expected] of [
+  ["across a column", column({ k: "divider", growW: true }), ["stretch", "0 0 1px", "1px", null]],
+  ["upright in a row", row({ k: "divider", growH: true }), ["stretch", "0 0 1px", null, "1px"]],
+  ["in padding in a row", row(box({ k: "divider", growH: true }, { growH: true, padding: [8, 0, 8, 0] })), ["center", "1 1 auto", null, "1px"]],
+]) {
+  const container = body.appendChild(new FakeNode("div"));
+  createDOMTreeRenderer({ container, sendEvent: () => {} }).render(tree);
+  await committed();
+  const { style } = container.all().find((element) => element.style.background === "rgba(120,120,128,0.3)");
+  check(`a divider ${name}`, [style.alignSelf, style.flex, style.height ?? null, style.width ?? null], expected);
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
