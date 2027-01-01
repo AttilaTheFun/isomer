@@ -15,11 +15,10 @@
 import { createDOMTreeRenderer } from "./dom_renderer.js";
 import { applyPatch } from "./flat_tree.js";
 
-// Where CSS answers otherwise: a column taller than its place starts at the
-// place's top here, and a picture that fits beside one that stretches takes
-// its height first. One that fills spills over its share of a stack without
+// Where CSS answers otherwise: a picture that fits beside one that stretches
+// takes its height first. One that fills spills over its share of a stack without
 // counting there, so its middle is what is compared, and not in a stack of two.
-const ELSEWHERE = new Set(["vstack own big", "padding own big", "two own big", "two fit small", "two fit big", "two fill small", "two fill big"]);
+const ELSEWHERE = new Set(["two fit small", "two fit big", "two fill small", "two fill big"]);
 const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))]);
 const field = (bytes) => [10, ...varint(bytes.length), ...bytes];
 

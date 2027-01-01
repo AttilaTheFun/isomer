@@ -5105,6 +5105,9 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.minHeight = 0;
           s.minWidth = 0;
           s.gap = n.spacing != null ? n.spacing : 8;
+          // Longer than its room, it lies over both its ends alike. (In a
+          // scroll it starts at the start: there is room beyond the end.)
+          if (n.axis === "h" ? !widthIsFree : !heightIsFree) s.justifyContent = "center";
         }
         return h("div", props, kids);
       }

@@ -863,6 +863,8 @@ own changes, and this page gathers them.
   as in SwiftUI, and what is higher than a horizontal one the same. It began at
   the leading edge (or the top). Give it a `.frame(maxWidth: .infinity)` of its
   own, or scroll both ways, if all of it is to be seen.
+- **A stack longer than its room lies over both its ends alike on the web,** as
+  in SwiftUI. It ran over the far end alone, where a card might cut it off.
 - **A `.frame(width:height:)` keeps its size on Android** where there is less
   room, centred over the edges, and so does an `HStack` of them. It shrank to
   the room there was.
