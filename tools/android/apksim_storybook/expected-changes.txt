@@ -6,8 +6,8 @@
 # A new story: dividers, in columns and in rows.
 new layout.dividers
 
-# The inline picker shows its label above its rows.
+# An inline picker in a section shows its label, as the first of its rows.
 changed controls.inline
 
-# A new story: the DatePicker's styles.
+# `.datePickerStyle(.graphical)`.
 new controls.datestyle

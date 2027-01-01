@@ -3690,6 +3690,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const title = p.title || "";
         const labelled = title && p.labelsHidden !== "1";
         const disabled = p.disabled === "1";
+        // `.datePickerStyle(.graphical)`: the month in it, which the core draws.
+        if (kids && kids.length) return h("div", { ...props, role: "group", ...(title ? { "aria-label": title } : {}) }, kids);
         // Disabled, as the pickers are: its fields faded and inert, its label not.
         const own = { ...(labelled ? {} : props), ...(title ? { "aria-label": title } : {}), disabled };
         if (disabled) own.style = { ...own.style, opacity: 0.5 };
@@ -4889,7 +4891,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // Capped, it is not greedy any more: it takes up to its cap and sits
       // where its parent aligns it (SwiftUI centres a `.frame(maxWidth: 320)`
       // box inside an `.infinity` frame) instead of growing from the edge.
-      s.flexGrow = 0;
+      // (In a column growing is its height, which has no cap.)
+      if (parentAxis !== "v") s.flexGrow = 0;
       if (s.alignSelf === "stretch") delete s.alignSelf;
     }
     // A wrapper round a capped frame takes its size, not its content's: the
@@ -4898,7 +4901,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const cap = cappedWidth(n);
       if (cap != null) {
         s.maxWidth = cap; s.width = "100%"; s.boxSizing = "border-box";
-        s.flexGrow = 0;
+        if (parentAxis !== "v") s.flexGrow = 0;
         if (s.alignSelf === "stretch") delete s.alignSelf;
       }
     }

@@ -67,6 +67,25 @@ for (const [name, [tree, expected]] of Object.entries(cases)) {
   }
 }
 
+// `.frame(maxWidth: 44)` caps the width alone: what fills the height it is in
+// still does (a shape, a scroll), with a modifier's box around it too.
+{
+  const shape = { k: "shape", shape: "capsule", growW: true, growH: true, fill: { r: 1, g: 0, b: 0, a: 1 } };
+  const capped = (content, more = {}) => ({ k: "box", params: { maxW: "44", a11yId: "capped" }, ch: [content], ...more });
+  for (const [name, tree, expected] of [
+    ["a shape", box(capped(shape, { growH: true }), { height: 44 }), "1"],
+    ["a shape in a modifier's box", box(box(capped(shape, { growH: true, params: { maxW: "44" } }), { growH: true, params: { a11yId: "capped" } }), { height: 44 }), "1"],
+    ["words", box(capped({ k: "text", v: "Words", size: 17 }), { height: 44 }), "0"],
+    ["a shape in a row", row(capped(shape, { growW: true, growH: true })), "0"],
+  ]) {
+    const container = body.appendChild(new FakeNode("div"));
+    createDOMTreeRenderer({ container, sendEvent: () => {} }).render(column(tree));
+    await committed();
+    const found = container.all().find((element) => element.attributes["data-testid"] === "capped");
+    check(`${name} in a width of at most 44`, found && [found.style.maxWidth, String(found.style.flexGrow ?? 0)], ["44px", expected]);
+  }
+}
+
 // A vertical scroll goes only up and down.
 {
   const container = body.appendChild(new FakeNode("div"));

@@ -1794,6 +1794,14 @@ private fun IsoNodeBody(n: UNode, extra: Modifier, boundedW: Boolean, boundedH: 
             "navsplit" -> IsoNavSplit(n, m, bw, bh)
             "tabs" -> IsoTabs(n, m, bw, bh)
             "menu" -> IsoMenu(n, m)
+            // `.datePickerStyle(.graphical)`: the month in it, which the core
+            // draws (Material's own needs 360 dp, more than a card has). Its
+            // label isn't shown: TalkBack hears it as the group's name.
+            "datepicker" -> n.children.firstOrNull()?.let { month ->
+                val name = if (j.params.has("a11yLabel")) "" else j.params.str("title")
+                Box(m.fillMaxWidth().then(if (name.isNotEmpty()) Modifier.semantics { contentDescription = name } else Modifier),
+                    propagateMinConstraints = true) { IsoNode(month, Modifier) }
+            } ?: IsoHostView(j, m)
             else -> IsoHostView(j, m)
         }
         "presentation" -> IsoPresentation(n)
