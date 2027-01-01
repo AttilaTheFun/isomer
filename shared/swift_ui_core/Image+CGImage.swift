@@ -14,12 +14,14 @@ extension Image {
     public init(_ cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up, label: Text) {
         self.init(remote: cgImage._source)
         handle = cgImage
+        pixelsPerPoint = scale
     }
 
     /// A decoded picture that says nothing to assistive technology.
     public init(decorative cgImage: CGImage, scale: CGFloat, orientation: Orientation = .up) {
         self.init(remote: cgImage._source)
         handle = cgImage
+        pixelsPerPoint = scale
     }
 }
 #endif
@@ -75,6 +77,7 @@ extension Image {
         let bytes = _AppleImageBytes.of(cgImage)
         self.init(remote: bytes._source)
         handle = bytes
+        pixelsPerPoint = scale
     }
 
     /// A decoded picture that says nothing to assistive technology.
@@ -82,6 +85,7 @@ extension Image {
         let bytes = _AppleImageBytes.of(cgImage)
         self.init(remote: bytes._source)
         handle = bytes
+        pixelsPerPoint = scale
     }
 }
 #endif

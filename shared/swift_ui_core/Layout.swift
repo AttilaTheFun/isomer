@@ -399,7 +399,7 @@ private func measureContent(_ node: RenderNode, proposal: ProposedSize, ctx: Lay
         let intrinsic: CGSize
         switch ctx.imageInfo(source, isRemote) {
         case .ready(let size):
-            intrinsic = size
+            intrinsic = CGSize(width: size.width / node.pixelsPerPoint, height: size.height / node.pixelsPerPoint)
         case .loading:
             // (Measured again once it has loaded.)
             _measureImpure = true

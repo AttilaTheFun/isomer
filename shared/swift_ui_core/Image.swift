@@ -63,6 +63,8 @@ public struct Image {
     /// A decoded picture this image draws (`Image(_ cgImage:…)`): kept with
     /// the view so the host keeps its bitmap while the view is drawn.
     var handle: AnyObject?
+    /// How many of its pixels make a point.
+    var pixelsPerPoint: CGFloat = 1
 
     /// The way a picture is turned (`Image(_:scale:orientation:label:)`).
     public enum Orientation: UInt8, Sendable {
@@ -306,6 +308,7 @@ extension Image: _PrimitiveView {
             scaling: .stretch
         ))
         node.opacity = ctx.env.opacity
+        if pixelsPerPoint > 0 { node.pixelsPerPoint = pixelsPerPoint }
         if interpolation == Interpolation.none { node.imageInterpolation = "none" }
         if renderingMode == .template { node.imageTint = ctx.env.foregroundColor }
         return node
@@ -352,11 +355,13 @@ func nativeImageNode(source: String, ctx: BuildContext) -> RenderNode {
 /// fill-and-clip a thumbnail), matching real SwiftUI.
 public struct AsyncImage {
     let url: URL?
+    let scale: CGFloat
     let makeContent: ((Image) -> AnyView)?
     let makePlaceholder: (() -> AnyView)?
 
     public init(url: URL?, scale: CGFloat = 1) {
         self.url = url
+        self.scale = scale
         self.makeContent = nil
         self.makePlaceholder = nil
     }
@@ -368,6 +373,7 @@ public struct AsyncImage {
         @ViewBuilder placeholder: @escaping () -> P
     ) {
         self.url = url
+        self.scale = scale
         self.makeContent = { AnyView(content($0)) }
         self.makePlaceholder = { AnyView(placeholder()) }
     }
@@ -403,7 +409,9 @@ extension AsyncImage: _PrimitiveView {
             let status = Runtime.shared.host?.imageInfo(url.absoluteString, isRemote: true) ?? .loading
             if case .ready = status {
                 var sub = ctx.descend("asynccontent")
-                return buildNode(view: makeContent(Image(remote: url.absoluteString)), ctx: &sub)
+                var image = Image(remote: url.absoluteString)
+                image.pixelsPerPoint = scale
+                return buildNode(view: makeContent(image), ctx: &sub)
             }
             var sub = ctx.descend("asyncplaceholder")
             return buildNode(view: makePlaceholder(), ctx: &sub)
@@ -414,6 +422,7 @@ extension AsyncImage: _PrimitiveView {
             resizable: false,
             scaling: .stretch
         ))
+        if scale > 0 { node.pixelsPerPoint = scale }
         node.opacity = ctx.env.opacity
         return node
     }

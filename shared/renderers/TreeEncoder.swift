@@ -1917,6 +1917,9 @@ package final class FlatTreeEncoder {
         if case .image(_, _, true, .stretch) = node.kind {
             out.params = (out.params ?? []) + [("stretch", "1")]
         }
+        if node.pixelsPerPoint != 1 {
+            out.params = (out.params ?? []) + [("perPoint", formatNumber(Double(node.pixelsPerPoint)))]
+        }
         if let interpolation = node.imageInterpolation {
             out.params = (out.params ?? []) + [("interp", interpolation)]
         }

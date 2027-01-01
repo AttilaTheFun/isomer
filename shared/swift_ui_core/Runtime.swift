@@ -3527,7 +3527,8 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
 
     case .image(let source, let isRemote, let resizable, let scaling):
         switch pass.imageInfo(source, isRemote: isRemote) {
-        case .ready(let intrinsic):
+        case .ready(let pixels):
+            let intrinsic = CGSize(width: pixels.width / node.pixelsPerPoint, height: pixels.height / node.pixelsPerPoint)
             // Its own frame is its size already, but where a host has given
             // it another (a tab's icon). What spills over a frame shows,
             // unless a `.clipped()` or a rounded corner around it cuts it.

@@ -702,34 +702,29 @@ struct NodeView: View, Equatable {
     @ViewBuilder private var imageBody: some View {
         let source = node.src ?? ""
         let pixelated = nodeParam("interp") == "none"
+        let scaling = PictureScaling(
+            resizable: node.resizable == true, fit: node.fit == true, stretch: nodeParam("stretch") == "1",
+            perPoint: nodeParam("perPoint").flatMap(Double.init).map { CGFloat($0) } ?? 1)
         if source.hasPrefix("isomer-image://") {
             // A picture the app decoded (ImageIO, Image(data:)): its bytes
             // came with the node that first showed it; kept by source.
             if let image = HostImages.shared.image(for: source, base64: nodeParam("imageData")) {
                 #if canImport(UIKit)
-                fitted(Image(uiImage: image).resizable().interpolation(pixelated ? .none : .medium))
+                scaling.apply(Image(uiImage: scaling.scaled(image)), pixelated: pixelated)
                 #else
-                fitted(Image(nsImage: image).resizable().interpolation(pixelated ? .none : .medium))
+                scaling.apply(Image(nsImage: scaling.scaled(image)), pixelated: pixelated)
                 #endif
             } else {
                 Color(white: 0.5, opacity: 0.08)
             }
         } else if node.remote == true, let url = URL(string: source) {
-            RemoteImageView(url: url, fit: node.fit == true, resizable: node.resizable == true, pixelated: pixelated)
+            RemoteImageView(url: url, scaling: scaling, pixelated: pixelated)
         } else if let tint = nodeParam("template").flatMap(colorFromHex) {
             // `.renderingMode(.template)`: the picture's shape in the colour.
-            fitted(Image(source).renderingMode(.template).resizable().interpolation(pixelated ? .none : .medium))
+            scaling.apply(Image(source).renderingMode(.template), pixelated: pixelated)
                 .foregroundStyle(tint)
         } else {
-            fitted(Image(source).resizable().interpolation(pixelated ? .none : .medium))
-        }
-    }
-
-    @ViewBuilder private func fitted(_ image: some View) -> some View {
-        if node.fit == true {
-            image.aspectRatio(contentMode: .fit)
-        } else {
-            image.aspectRatio(contentMode: .fill)
+            scaling.apply(Image(source), pixelated: pixelated)
         }
     }
 
@@ -3825,15 +3820,42 @@ final class RemoteImageStore: @unchecked Sendable {
     }
 }
 
+/// How the app sized a picture, done again with SwiftUI's own modifiers: as it
+/// is, `.resizable()`, and that `.scaledToFit()` or `.scaledToFill()`.
+struct PictureScaling {
+    let resizable: Bool, fit: Bool, stretch: Bool
+    /// The picture's pixels to a point.
+    let perPoint: CGFloat
+
+    func scaled(_ image: TreePlatformImage) -> TreePlatformImage {
+        guard perPoint != 1, perPoint > 0 else { return image }
+        #if canImport(UIKit)
+        return image.cgImage.map { UIImage(cgImage: $0, scale: perPoint, orientation: image.imageOrientation) } ?? image
+        #else
+        let copy = image.copy() as? NSImage ?? image
+        copy.size = NSSize(width: image.size.width / perPoint, height: image.size.height / perPoint)
+        return copy
+        #endif
+    }
+
+    @ViewBuilder func apply(_ image: Image, pixelated: Bool) -> some View {
+        let smoothed = image.interpolation(pixelated ? .none : .medium)
+        if !resizable {
+            smoothed
+        } else if stretch {
+            smoothed.resizable()
+        } else {
+            smoothed.resizable().aspectRatio(contentMode: fit ? .fit : .fill)
+        }
+    }
+}
+
 /// A remote image node: cached bytes render immediately; otherwise the
 /// placeholder shows while the shared store loads (surviving re-creation).
 struct RemoteImageView: View {
     let url: URL
-    let fit: Bool
-    /// Whether the app made it `.resizable()`: if not, it is drawn at its
-    /// own size (its pixels at scale 1, as `AsyncImage(url:)`'s are), and
-    /// a frame around it doesn't scale it.
-    var resizable = true
+    /// (Its own size is its pixels over their scale, as `AsyncImage`'s is.)
+    let scaling: PictureScaling
     var pixelated = false
     @State private var loaded: TreePlatformImage?
 
@@ -3843,15 +3865,11 @@ struct RemoteImageView: View {
         Group {
             if let image {
                 #if canImport(UIKit)
-                let picture = Image(uiImage: image)
+                let picture = Image(uiImage: scaling.scaled(image))
                 #else
-                let picture = Image(nsImage: image)
+                let picture = Image(nsImage: scaling.scaled(image))
                 #endif
-                if resizable {
-                    fitted(picture.resizable().interpolation(pixelated ? .none : .medium))
-                } else {
-                    picture.interpolation(pixelated ? .none : .medium)
-                }
+                scaling.apply(picture, pixelated: pixelated)
             } else {
                 Color(white: 0.5, opacity: 0.08)
             }
@@ -3866,14 +3884,6 @@ struct RemoteImageView: View {
             }
             loaded = nil
             loaded = await RemoteImageStore.shared.image(for: url)
-        }
-    }
-
-    @ViewBuilder private func fitted(_ image: some View) -> some View {
-        if fit {
-            image.aspectRatio(contentMode: .fit)
-        } else {
-            image.aspectRatio(contentMode: .fill)
         }
     }
 }

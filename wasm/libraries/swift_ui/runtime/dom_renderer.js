@@ -4683,6 +4683,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (n.k !== "box" && n.k !== "stack") return false;
     return free || !!(params.fixed && params.fixed.includes(axis));
   }
+  // Whether a resizable picture with no height of its own is in a node: with
+  // all the width it wants (a horizontal scroll), it is as tall as it can be.
+  function takesHeight(n) {
+    if (n.height != null || (n.params || {}).maxH != null || (n.params || {}).layer) return false;
+    if (n.k === "image") return !!n.resizable;
+    return (n.k === "box" || n.k === "stack") && (n.ch || []).some(takesHeight);
+  }
   // Whether a node fills the width (`.frame(maxWidth: .infinity)`), or is a
   // background, padding or the like round one that does.
   function fillsWidth(n) {
@@ -4832,6 +4839,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     // column's child left at its content's width would run past it (a
     // one-line command beside two buttons ran under them).
     if (widthCappedByParent && n.width == null && s.maxWidth == null) s.maxWidth = "100%";
+    if (parentAxis === "h" && widthIsFree && !heightIsFree && takesHeight(n)) s.alignSelf = "stretch";
     // In a ZStack layer, greedy nodes fill the stack (e.g. a shape backdrop).
     if (parentAxis === "z") {
       if (n.growW) s.width = "100%";
@@ -5205,6 +5213,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
           s.justifyContent = "flex-start";
           s.alignItems = "flex-start";
           props["data-iso-hscroll"] = "1";
+          // But pictures in it take the height it is offered.
+          if (!heightIsFree && n.height == null && (n.ch || []).some(takesHeight)) {
+            s.flex = "1 1 0";
+            s.minHeight = 0;
+            s.alignItems = "stretch";
+          }
         } else {
           s.flex = "1 1 0";
           s.alignSelf = "stretch";
@@ -5292,7 +5306,59 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const given = resolveImageSource(n.src);
         const src = /^(https?:|data:|blob:)/.test(given) ? given : assetBase + n.src + (n.src.includes(".") ? "" : ".png");
         props.src = src;
-        s.objectFit = n.fit ? "contain" : "cover";
+        // Its size as SwiftUI gives it. Not `.resizable()`: its own,
+        // whatever it is offered, spilling over a smaller frame. `.resizable()`
+        // alone: all it is offered, stretched. `.scaledToFit()`: the largest
+        // box of its proportions inside that. `.scaledToFill()`: all of it,
+        // the picture covering it and spilling over (a `.clipped()` around
+        // it cuts that; Safari and Firefox always cut it).
+        const perPoint = Number((n.params || {}).perPoint) || 1;
+        const scaling = !n.resizable ? "own" : !n.fit ? "fill" : (n.params || {}).stretch ? "stretch" : "fit";
+        // Where it has as much room as it wants one way, the other way's
+        // offer sizes it; its own size where neither has an end.
+        const freeW = widthIsFree && n.width == null, freeH = heightIsFree && n.height == null;
+        // The picture, with how large a browser is to think it. (`src` with a
+        // density beside it would be a second choice of one size.)
+        const give = (size) => {
+          props.srcSet = `${src.replace(/\s/g, encodeURIComponent)} ${size}`;
+          if (size !== "1w" || src.startsWith("data:")) delete props.src;
+        };
+        if (n.width == null && n.height == null && scaling !== "own") {
+          s.minWidth = 0; s.minHeight = 0;
+          if (freeW && freeH) {
+            Object.assign(s, { flexShrink: 0, maxWidth: "none" });
+            if (perPoint !== 1) give(`${perPoint}x`);
+          }
+          else if (scaling === "stretch") {
+            s.width = freeW ? "auto" : "100%"; s.height = freeH || parentAxis === "h" ? "auto" : "100%";
+            if (freeW || freeH) s.flexGrow = s.flexShrink = 0;
+            // (An equal share of what its stack has left.)
+            else if (parentAxis === "h" || parentAxis === "v") s.flexBasis = 0;
+            // Its own length where there is no end, which an <img> would
+            // take from its proportions.
+            if (freeW || freeH) {
+              const own = (img) => { if (img && img.naturalWidth) img.style[freeH ? "height" : "width"] = `${(freeH ? img.naturalHeight : img.naturalWidth) / perPoint}px`; };
+              props.onLoad = (e) => own(e.currentTarget || e.target);
+              props.ref = own;
+            }
+          } else if (freeH) Object.assign(s, { width: "100%", height: "auto" });
+          else if (freeW) Object.assign(s, { width: "auto", height: parentAxis === "h" ? "auto" : "100%", maxWidth: "none", flexShrink: 0 });
+          else if (scaling === "fill") Object.assign(s, { width: "100%", height: "100%" });
+          else {
+            // An <img> only ever shrinks to its limits, keeping its
+            // proportions. So it is told its picture is 500 times as large,
+            // and shrinks to the largest box that fits.
+            give("1w");
+            props.sizes = "500px";
+            s.maxWidth = s.maxHeight = "100%";
+          }
+        } else if (scaling === "own") {
+          if (perPoint !== 1) give(`${perPoint}x`);
+          Object.assign(s, { maxWidth: "none", flexShrink: 0, minWidth: "auto", minHeight: "auto" });
+        }
+        const drawn = { own: "fill", stretch: "fill", fit: "contain", fill: "cover" }[scaling];
+        s.objectFit = drawn;
+        if (scaling === "fill") s.overflow = "visible";
         // `.renderingMode(.template)`: the picture's shape (its alpha) in
         // the colour, as a mask over a fill; the <img> keeps its size, its
         // own pixels moved out of its box.
@@ -5300,30 +5366,13 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (template) {
           const mask = `url("${src.replace(/"/g, '\\"')}")`;
           s.objectPosition = "-99999px 0";
+          s.overflow = "clip";
           s.backgroundColor = template;
           s.maskImage = s.WebkitMaskImage = mask;
-          s.maskSize = s.WebkitMaskSize = n.fit ? "contain" : "cover";
+          s.maskSize = s.WebkitMaskSize = drawn === "fill" ? "100% 100%" : drawn;
           s.maskRepeat = s.WebkitMaskRepeat = "no-repeat";
           s.maskPosition = s.WebkitMaskPosition = "center";
         }
-        // A picture from a URL that isn't `.resizable()` (`AsyncImage(url:)`)
-        // in a frame: its own size, centred in the
-        // frame and spilling over it, as SwiftUI draws it, not scaled to it.
-        if (n.remote && !n.resizable && !template && !n.src.startsWith("isomer-image:") && (n.width != null || n.height != null)) {
-          Object.assign(s, { display: "flex", alignItems: "center", justifyContent: "center", overflow: "visible" });
-          const { src: _src, ...box } = props;
-          return h("div", box, h("img", { src, alt: "", style: { flex: "none", maxWidth: "none", maxHeight: "none" } }));
-        }
-        // scaledToFill: fill the frame box and crop (matching real SwiftUI
-        // and the self-drawing renderers) — a bare <img> would render at its
-        // natural size and overflow the frame into neighboring content. An
-        // explicit propagated frame size (n.width/n.height) wins.
-        if (n.resizable && !n.fit) {
-          if (n.width == null) s.width = "100%";
-          if (n.height == null) s.height = "100%";
-        }
-        if (!n.resizable && n.width == null) s.maxWidth = "100%";
-        if (n.width == null && n.height == null) { s.minWidth = 0; s.minHeight = 0; }
         return h("img", props);
       }
       case "textField":

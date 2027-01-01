@@ -57,13 +57,13 @@ private let places = [
 func checkPictureSizes(_ mock: MockRenderer) {
     let runtime = Runtime.shared
     struct Shown: View {
-        let mode: Mode
+        let mode: Mode, picture: String
         @ViewBuilder var body: some View {
             switch mode {
-            case .plain: Image("picture").resizable()
-            case .fit: Image("picture").resizable().scaledToFit()
-            case .fill: Image("picture").resizable().scaledToFill()
-            case .own: Image("picture")
+            case .plain: Image(picture).resizable()
+            case .fit: Image(picture).resizable().scaledToFit()
+            case .fill: Image(picture).resizable().scaledToFill()
+            case .own: Image(picture)
             }
         }
     }
@@ -71,8 +71,8 @@ func checkPictureSizes(_ mock: MockRenderer) {
         var body: some View { Color.clear.frame(width: 16, height: 20.33).accessibilityIdentifier("word") }
     }
     struct Placed: View {
-        let place: String, mode: Mode
-        var shown: Shown { Shown(mode: mode) }
+        let place: String, mode: Mode, picture: String
+        var shown: Shown { Shown(mode: mode, picture: picture) }
         @ViewBuilder var body: some View {
             switch place {
             case "zstack": ZStack { Color.gray; shown }.frame(width: 160, height: 160)
@@ -104,6 +104,7 @@ func checkPictureSizes(_ mock: MockRenderer) {
         guard let rect else { return false }
         return zip([rect.minX, rect.minY, rect.width, rect.height], wanted).allSatisfy { abs(Double($0) - $1) < 0.2 }
     }
+    var pages: [(place: Place, mode: Mode, big: Bool, bytes: [UInt8])] = []
     for big in [false, true] {
         host.imageSize = big ? CGSize(width: 400, height: 200) : CGSize(width: 40, height: 20)
         for place in places {
@@ -111,16 +112,19 @@ func checkPictureSizes(_ mock: MockRenderer) {
                 // (A word squeezed to nothing beside one 400 wide is the
                 // text's rule, not the picture's.)
                 if big, place.name == "hstack", mode == .own { continue }
-                let tree = show(Placed(place: place.name, mode: mode), width: place.width, height: place.height)
+                let tree = show(Placed(place: place.name, mode: mode, picture: big ? "big" : "small"), width: place.width, height: place.height)
                 let wanted = big ? place.big[at] ?? place.small[at] : place.small[at]
-                let wire = FlatTreeDecoder { _, _ in }.decode(bytes: FlatTreeEncoder().encode(root: tree))
+                let bytes = FlatTreeEncoder().encode(root: tree)
+                pages.append((place, mode, big, bytes))
+                let wire = FlatTreeDecoder { _, _ in }.decode(bytes: bytes)
                 for (how, root) in [("here", tree), ("over the wire", wire)] {
                     drawn = [:]
                     runtime.drawTree(root: root)
+                    let picture = drawn[big ? "big" : "small"]
                     let called = "\(place.name), \(mode.rawValue), \(big ? "big" : "small"), \(how)"
-                    expect(near(drawn["picture"]?.dest, wanted),
-                           "a picture is as large as SwiftUI's: \(called) (\(String(describing: drawn["picture"]?.dest)), not \(wanted))")
-                    expect(drawn["picture"]?.clip == drawn["picture"]?.dest, "what spills over its frame shows: \(called)")
+                    expect(near(picture?.dest, wanted),
+                           "a picture is as large as SwiftUI's: \(called) (\(String(describing: picture?.dest)), not \(wanted))")
+                    expect(picture?.clip == picture?.dest, "what spills over its frame shows: \(called)")
                     if let word = place.word?[at], how == "here", !big || mode != .own {
                         let frame = laidOutViews(runtime.layoutTree(root: root).0).first { $0.identifier == "word" }?.frame
                         expect(near(frame, [word[0], word[1], 16, 20.33]), "what is beside it moves as SwiftUI's: \(called) (\(String(describing: frame)))")
@@ -130,6 +134,17 @@ func checkPictureSizes(_ mock: MockRenderer) {
         }
     }
 
+//HACK
+    if let out = ProcessInfo.processInfo.environment["PICTURE_PAGES"] {
+        var lines = ""
+        for page in pages {
+            let at = Mode.allCases.firstIndex(of: page.mode)!
+            let wanted = page.big ? page.place.big[at] ?? page.place.small[at] : page.place.small[at]
+            lines += "\(page.place.name)|\(page.mode.rawValue)|\(page.big ? "big" : "small")|\(page.place.width)|\(page.place.height)|\(wanted)|\(page.place.word?[at] ?? [])|\(Data(page.bytes).base64EncodedString())\n"
+        }
+        try! lines.write(toFile: out, atomically: true, encoding: .utf8)
+    }
+//ENDHACK
     // A frame around it has its own alignment.
     _ = show(Image("picture").resizable().scaledToFit().frame(width: 100, height: 100, alignment: .top), width: 100, height: 100)
     runtime.drawTree(root: mock.lastTree!)

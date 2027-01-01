@@ -463,6 +463,7 @@ package final class FlatTreeDecoder {
             case "posX": out.positionX = Double(kv.value).map { CGFloat($0) }
             case "posY": out.positionY = Double(kv.value).map { CGFloat($0) }
             case "fixed": out.fixedSize = kv.value
+            case "perPoint": out.pixelsPerPoint = kv.value.flatMap(Double.init).map { CGFloat($0) } ?? 1
             case "clip": out.clipsContent = kv.value == "1"
             case "select": out.textSelection = kv.value == "1"
             case "nohit": out.hitTestingDisabled = kv.value == "1"
