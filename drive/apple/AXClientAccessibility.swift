@@ -511,7 +511,7 @@ extension AccessibilityDriver {
     /// (a `.contextMenu`, which a secondary click opens), held open by the
     /// driver, its items then the screen's buttons until one is tapped or
     /// another command comes, as Isomer's driver holds one; else the mouse
-    /// held down on it a second and let go (an `onLongPressGesture`). The
+    /// held down on it until the screen changes (an `onLongPressGesture`). The
     /// menu is the one the view gives a secondary click (`menu(for:)`), not
     /// shown: AppKit tracks a shown menu in a loop of its own on the main
     /// thread, where this driver's work waits until the menu closes. A press
