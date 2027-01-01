@@ -409,7 +409,7 @@ extension TabView: _PrimitiveView {
         barState.visibility = .automatic
         var contentCtx = ctx.descend("tab\(index)")
         contentCtx.tabBar = barState
-        let contentNode = _layers(of: buildChildren(of: selectedView, ctx: &contentCtx))
+        let contentNode = buildColumn(of: selectedView, ctx: &contentCtx)
         let barHidden = barState.visibility == .hidden
         let contentHolder = RenderNode.box(child: contentNode)
         contentHolder.expandsWidth = true

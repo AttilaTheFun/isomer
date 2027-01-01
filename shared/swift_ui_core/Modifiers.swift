@@ -317,7 +317,7 @@ extension View {
             let box = RenderNode.box(child: inner)
             var sub = ctx.descend("mask-content")
             sub.env.containerAlignment = ContainerAlignment(alignment, layer: true)
-            box.mask = buildLayers(of: mask, ctx: &sub)
+            box.mask = [buildColumn(of: mask, ctx: &sub, whole: true)]
             box.maskAlignment = alignment
             return box
         }

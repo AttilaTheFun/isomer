@@ -63,7 +63,7 @@ enum _WholeContent {
     case no
     /// One below the other (a scroll view, a sheet, a cover, a popover).
     case below
-    /// Over each other (an overlay, a background, a mask).
+    /// Over each other (an overlay, a background).
     case over
 }
 

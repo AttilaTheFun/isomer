@@ -1562,16 +1562,18 @@ func buildColumn(of view: any View, ctx: inout BuildContext, whole: Bool = false
     return _column(of: buildChildren(of: view, ctx: &ctx))
 }
 
-/// What an overlay, a background or a mask shows. What is around all of it is
-/// around it as one (measured on iOS 27.2).
+/// What an overlay or a background shows: one view as it is, and several over
+/// each other, as a `ZStack` has them, which the alignment then places as one
+/// (measured on iOS 27.2). What is around all of it is around it as one.
 @MainActor
 func buildLayers(of view: any View, ctx: inout BuildContext) -> [RenderNode] {
     Runtime.shared.buildingWholeContent = .over
-    return buildChildren(of: view, ctx: &ctx)
+    let parts = buildChildren(of: view, ctx: &ctx)
+    return parts.count > 1 ? [_layers(of: parts)] : parts
 }
 
 @MainActor
-func _layers(of parts: [RenderNode]) -> RenderNode {
+private func _layers(of parts: [RenderNode]) -> RenderNode {
     if parts.count == 1 { return parts[0] }
     let layers = RenderNode(kind: .stack(.depth))
     layers.children = parts

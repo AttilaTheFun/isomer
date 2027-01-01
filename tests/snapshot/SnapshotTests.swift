@@ -863,6 +863,33 @@ struct SnapshotRunner {
         check("a cover") { Shown(cover: true) { Words(); Text("Last") } }
         check("a navigation stack") { NavigationStack { Words(); Text("Last") } }
         check("a titled navigation stack") { NavigationStack { Group { Words(); Text("Last") }.navigationTitle("Title") } }
+        check("a tab") { TabView { Tab("Tab", systemImage: "star") { Words(); Text("Last") } } }
+
+        // In an overlay and a background they are centred on each other, and
+        // the alignment places them as one.
+        @MainActor func checkLayers<Layered: View>(_ name: String, trailing: Bool = false, _ view: @escaping (Color) -> Layered) {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var frames: [String: CGRect] = [:]
+                host.onText = { frames[$0] = $1 }
+                Renderer.bind(SheetRenderer())
+                runtime.installRootView { view(Color.clear).frame(width: 200, height: 200) }
+                runtime.start(host: host, width: 200, height: 200)
+                for _ in 0..<2 { host.time += 0.5; runtime.renderFrame() }
+                guard let short = frames["One"], let long = frames["A longer one"] else { failures += 1; return print("FAIL \(name): \(frames)") }
+                let centred = abs(short.midX - long.midX) < 1 && abs(short.midY - long.midY) < 1
+                let placed = trailing ? abs(long.maxX - 200) < 1 && abs(long.maxY - 200) < 1 : abs(long.minX) < 1 && abs(long.minY) < 1
+                if !centred || !placed {
+                    failures += 1
+                    print("FAIL \(name): \(short), \(long)")
+                }
+            }
+        }
+        checkLayers("an overlay") { $0.overlay(alignment: .topLeading) { Text("One"); Text("A longer one") } }
+        checkLayers("an overlay of a group") { $0.overlay(Group { Text("One"); Text("A longer one") }, alignment: .topLeading) }
+        checkLayers("one with what starts with it") { $0.overlay(alignment: .topLeading) { Group { Text("One"); Text("A longer one") }.onAppear {} } }
+        checkLayers("a background", trailing: true) { $0.background(alignment: .bottomTrailing) { Text("One"); Text("A longer one") } }
     }
 
     @MainActor
