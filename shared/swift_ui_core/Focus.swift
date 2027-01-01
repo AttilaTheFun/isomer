@@ -8,9 +8,9 @@
 
 // MARK: - FocusState
 
-/// `@FocusState`: `Bool` (one field) or an optional `Hashable` (which of
-/// several fields). Setting it focuses the matching `.focused` field; the
-/// host reports the keyboard going away by clearing it.
+/// `@FocusState`: `Bool` (one view) or an optional `Hashable` (which of
+/// several), of text fields and `.focusable()` views. Setting it focuses the
+/// matching `.focused` view; it is cleared when the focus goes.
 @propertyWrapper
 public struct FocusState<Value: Hashable>: _DynamicProperty {
     private var state: State<Value>
@@ -48,7 +48,7 @@ public struct FocusState<Value: Hashable>: _DynamicProperty {
 }
 
 extension View {
-    /// `.focused($isFocused)`: this field's focus follows the Bool.
+    /// `.focused($isFocused)`: this view's focus follows the Bool.
     nonisolated public func focused(_ binding: FocusState<Bool>.Binding) -> some View {
         _ModifiedView(child: self, descend: "focus", pure: true) { inner, _ in
             inner.focusGet = { binding.wrappedValue }
@@ -67,6 +67,51 @@ extension View {
             }
             return inner
         }
+    }
+}
+
+// MARK: - Focus on any view
+
+/// That a view can have the keyboard's focus; `ring`: and shows it.
+struct FocusStop {
+    var ring = true
+}
+
+/// `FocusInteractions`: what having the focus is for. `.edit`: keys meant for
+/// it, as a canvas'; `.activate`: a press, as a button's.
+public struct FocusInteractions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let activate = FocusInteractions(rawValue: 1 << 0)
+    public static let edit = FocusInteractions(rawValue: 1 << 1)
+    /// What the platform gives a view that doesn't say.
+    public static let automatic: FocusInteractions = [.activate, .edit]
+}
+
+extension View {
+    /// `.focusable()`: the view can have the keyboard's focus. A press on it
+    /// and Tab give it, and the `.onKeyPress` handlers around it hear its
+    /// keys. Those further in, which the view has before `.focusable()`,
+    /// hear none, as in SwiftUI.
+    nonisolated public func focusable(_ isFocusable: Bool = true) -> some View {
+        focusable(isFocusable, interactions: .automatic)
+    }
+
+    nonisolated public func focusable(_ isFocusable: Bool = true, interactions: FocusInteractions) -> some View {
+        _ModifiedView(child: self, descend: "focusable") { inner, ctx in
+            let box = RenderNode.box(child: inner)
+            guard isFocusable, !interactions.isEmpty else { return box }
+            box.identityPath = ctx.path
+            box.focusStop = FocusStop(ring: !ctx.env.focusEffectDisabled)
+            box.keyPress = ctx.env.keyPressHandlers
+            return box
+        }
+    }
+
+    /// `.focusEffectDisabled()`: what is focused in it shows no ring.
+    nonisolated public func focusEffectDisabled(_ disabled: Bool = true) -> some View {
+        _EnvironmentModifier(child: self, descend: "focuseffect") { $0.focusEffectDisabled = disabled }
     }
 }
 

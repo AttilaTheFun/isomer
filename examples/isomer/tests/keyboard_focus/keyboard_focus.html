@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Keyboard focus</title>
+<style>body { margin: 0; font: 13px sans-serif; } #app { width: 400px; height: 400px; }</style>
+<body><div id="app"></div>
+<script type="module">
+// A page as Isomer's web host draws it, with a little app beside it that
+// answers as the runtime does: the browser moves the focus, presses the keys
+// and says whether sound may start.
+import { createDOMTreeRenderer } from "./dom_renderer.js";
+
+const fail = (words) => console.error(words);
+const same = (what, found, wanted) => {
+  const [a, b] = [JSON.stringify(found), JSON.stringify(wanted)];
+  if (a !== b) fail(`${what}: ${a}, not ${b}`); else console.log(`ok ${what}`);
+};
+window.browserInput = [];
+const ask = (...input) => new Promise((done) => { window.browserInputDone = done; window.browserInput.push(input); });
+const key = (name) => ask("key", name), hold = (name) => ask("hold", name);
+
+// The app: a field, a waveform, a volume without a ring, and a player's
+// shortcuts (Space plays; ArrowLeft goes back).
+let part = null, text = "", shown = true, heard = [], shortcuts = [], audio = null, takes = [" ", "\u001b"];
+const parts = [];
+const set = (next) => { if (part !== next) { part = next; parts.push(next); draw(); } };
+const stop = (id, color, more = {}) => ({ k: "box", key: id, width: 200, height: 60, params: { focusStop: "ring", keys: `${id}.keys`, keyUp: "1",
+  focus: part === id ? "1" : "0", focusId: id, ...more }, ch: [{ k: "box", key: `${id}c`, width: 200, height: 60, bg: color }] });
+const shortcut = (id, name) => ({ k: "box", key: id, tap: id, params: { shortcut: name }, ch: [{ k: "text", v: id }] });
+const renderer = createDOMTreeRenderer({
+  container: document.getElementById("app"), assetBase: "assets/",
+  sendEvent(id, value) {
+    if (id === "text") { text = value; return draw(); }
+    if (id === "play" || id === "back") return shortcuts.push(id);
+    if (value === "1") set(id); else if (part === id) set(null);
+  },
+  sendKey(id, value) {
+    const [mods, name] = value.split("\u001f");
+    heard.push(`${id.split(".")[0]} ${mods} ${name}`);
+    if (name === "m" && mods === "d") set("volume");
+    if (id !== "wave.keys" || !takes.includes(name) || mods[0] === "u") return false;
+    if (name === " " && mods === "d" && !audio) audio = new AudioContext();
+    if (name === "\u001b") { shown = false; set(null); draw(); }
+    return true;
+  },
+});
+function draw() {
+  renderer.render({ k: "stack", axis: "v", key: "root", ch: [
+    { k: "textField", key: "field", id: "field", v: text, edit: "text", width: 200, params: { focus: part === "field" ? "1" : "0", focusId: "field", keys: "field.keys", keyUp: "0" } },
+    ...(shown ? [stop("wave", [0.2, 0.4, 0.8, 1])] : []),
+    stop("volume", [0.8, 0.4, 0.2, 1], { focusStop: "1" }),
+    shortcut("play", "space"), shortcut("back", "arrowleft"),
+  ] });
+}
+const settle = () => new Promise((done) => setTimeout(done, 60));
+const take = () => { const all = heard; heard = []; return all; };
+const pressed = () => { const all = shortcuts; shortcuts = []; return all; };
+const view = (id) => document.querySelector(`[data-iso-focus="${id}"]`);
+const ring = (element) => getComputedStyle(element).outlineStyle;
+const click = async (element) => { const at = element.getBoundingClientRect(); await ask("click", at.x + at.width / 2, at.y + at.height / 2); await settle(); };
+
+async function run() {
+  draw();
+  await settle();
+  await key("Tab"); await settle();
+  same("Tab to the field", part, "field");
+  await key("a"); await key(" "); await settle();
+  same("a field types what its keys are, not the page's shortcut", [text, pressed()], ["a ", []]);
+  take();
+  await key("Tab"); await settle();
+  same("Tab to the view", [part, take()], ["wave", ["field d \t", "wave u \t"]]);
+  same("its ring", [ring(view("wave")), ring(view("volume"))], ["solid", "none"]);
+  await key(" "); await settle();
+  same("Space is taken, and no shortcut's", [take(), pressed()], [["wave d  ", "wave u  "], []]);
+  for (let n = 0; n < 40 && audio?.state !== "running"; n += 1) await settle();
+  same("sound may start in the handler", audio?.state, "running");
+  await key("Shift+ "); await key("Shift+ArrowRight"); await hold("ArrowRight"); await settle();
+  same("with Shift, and held", take(), ["wave ds  ", "wave us  ", "wave ds \uf703", "wave us \uf703",
+    "wave d \uf703", "wave r \uf703", "wave r \uf703", "wave u \uf703"]);
+  takes = [];
+  await key(" "); await settle();
+  same("a key it leaves is the shortcut's", [take(), pressed()], [["wave d  ", "wave u  "], ["play"]]);
+  await key("ArrowLeft"); await settle();
+  same("an arrow is the shortcut's first", pressed(), ["back"]);
+  takes = [" ", "\u001b"];
+  await key("Tab"); await settle();
+  same("Tab goes on", [part, ring(view("volume"))], ["volume", "none"]);
+  await key("Shift+Tab"); await settle();
+  same("and back", part, "wave");
+  parts.length = 0;
+  await click(view("volume"));
+  same("a press focuses, in one step", parts, ["volume"]);
+  await click(document.querySelector("input"));
+  take();
+  await key("b"); await settle();
+  same("a press in the field", [part, text, take()], ["field", "a b", ["field d b"]]);
+  await click(view("wave"));
+  same("and back in the view, shown by its ring", [part, ring(view("wave"))], ["wave", "solid"]);
+  set("volume"); await settle();
+  same("the app moves it", document.activeElement === view("volume"), true);
+  set("wave"); await settle();
+  take();
+  await hold("m"); await settle();
+  same("a key held while the focus moves goes on where it is", take(), ["wave d m", "volume r m", "volume r m", "volume u m"]);
+  set("wave"); await settle();
+  await key("Escape"); await key(" "); await settle();
+  same("gone, it hears nothing more", [view("wave"), part, take().filter((press) => press.includes(" d "))], [null, null, ["wave d \u001b"]]);
+}
+run().catch((error) => fail(`${error.stack || error}`)).finally(() => { window.checked = true; });
+</script>

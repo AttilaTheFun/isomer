@@ -1212,6 +1212,32 @@ package final class FlatTreeEncoder {
         return store.add(out)
     }
 
+    /// `.onKeyPress`: the host reports the focused view's keys
+    /// synchronously (Runtime.keyPressEvent), so that a key taken here
+    /// is not also typed.
+    private func encodeKeys(_ node: RenderNode, into out: inout FlatNode, handle: () -> String) {
+        guard !node.keyPress.isEmpty else { return }
+        let handlers = node.keyPress
+        let id = "\(handle()).keys"
+        register(id, { value in
+            guard let press = KeyPress(hostValue: value) else { return }
+            if handlers.take(press) { Runtime.shared.keyPressHandled = true }
+        })
+        let phases = handlers.reduce(KeyPress.Phases()) { $0.union($1.phases) }
+        out.params = (out.params ?? []) + [("keys", id), ("keyUp", phases.contains(.up) ? "1" : "0")]
+    }
+    /// `.focused`: `focus` = what the app wants now; `focusId` = where
+    /// the host reports the view gaining or losing the focus ("1"/"0").
+    private func encodeFocus(_ node: RenderNode, into out: inout FlatNode, handle: () -> String) {
+        guard let focusGet = node.focusGet, let focusSet = node.focusSet else { return }
+        let id = "\(handle()).focus"
+        register(id, { value in
+            Runtime.shared.hostFocus = value == "1" ? (id, focusSet) : nil
+            focusSet(value == "1")
+        })
+        out.params = (out.params ?? []) + [("focus", focusGet() ? "1" : "0"), ("focusId", id)]
+    }
+
     /// Everything of `node` but its children and decorations, onto `out`:
     /// its kind, values, handlers and modifiers. Never inlined into
     /// `flattenNode`, whose frames stay small (see there).
@@ -1402,19 +1428,7 @@ package final class FlatTreeEncoder {
                 register(id, { _ in submit() })
                 out.params = (out.params ?? []) + [("submit", id)]
             }
-            if !node.keyPress.isEmpty {
-                // `.onKeyPress`: the host reports the field's keys
-                // synchronously (Runtime.keyPressEvent) so a key taken
-                // here is not also typed.
-                let handlers = node.keyPress
-                let id = "\(handle()).keys"
-                register(id, { value in
-                    guard let press = KeyPress(hostValue: value) else { return }
-                    if handlers.take(press) { Runtime.shared.keyPressHandled = true }
-                })
-                let phases = handlers.reduce(KeyPress.Phases()) { $0.union($1.phases) }
-                out.params = (out.params ?? []) + [("keys", id), ("keyUp", phases.contains(.up) ? "1" : "0")]
-            }
+            encodeKeys(node, into: &out, handle: handle)
             if let keyboard = node.keyboardType, keyboard != "default" {
                 out.params = (out.params ?? []) + [("keyboard", keyboard)]
             }
@@ -1425,13 +1439,7 @@ package final class FlatTreeEncoder {
             if node.autocorrectionDisabled {
                 out.params = (out.params ?? []) + [("autocorrect", "0")]
             }
-            if let focusGet = node.focusGet, let focusSet = node.focusSet {
-                // `focus` = what the guest wants now; `focusId` = where the
-                // host reports the field gaining/losing focus ("1"/"0").
-                let id = "\(handle()).focus"
-                register(id, { value in focusSet(value == "1") })
-                out.params = (out.params ?? []) + [("focus", focusGet() ? "1" : "0"), ("focusId", id)]
-            }
+            encodeFocus(node, into: &out, handle: handle)
             if let set = node.textSet {
                 let id = "\(handle()).text"
                 register(id, set)
@@ -1930,6 +1938,17 @@ package final class FlatTreeEncoder {
         if node.buttonDisabled { out.params = (out.params ?? []) + [("disabled", "1")] }
         if node.hitTestingDisabled { out.params = (out.params ?? []) + [("nohit", "1")] }
         if node.floatsAboveChrome { out.params = (out.params ?? []) + [("float", "1")] }
+        if let stop = node.focusStop {
+            // `.focusable()`: read where it is sent, as a field's focus is:
+            // a change of it alone builds no view.
+            if let focusGet = node.focusGet {
+                let read = { focusGet() ? "1" : "0" }
+                recordProbe(LiveProbe(read: read, value: read(), owner: flatteningOwners.last))
+            }
+            out.params = (out.params ?? []) + [("focusStop", stop.ring ? "ring" : "1")]
+            encodeKeys(node, into: &out, handle: handle)
+            encodeFocus(node, into: &out, handle: handle)
+        }
         if let hover = node.hoverAction {
             let id = "\(handle()).hover"
             register(id, { value in hover(value == "1") })

@@ -534,7 +534,7 @@ static const char *keyCharacter(SDL_Keycode key) {
 // as the event after it (SDL sends the two together), and goes with it.
 static int keyPressTaken(const SDL_KeyboardEvent *e) {
   static char typed[SDL_NUM_SCANCODES][8];  // for the key's release
-  if (!g.textActive || !g.keyPressCb) return 0;
+  if (!g.keyPressCb) return 0;
   SDL_Keycode sym = e->keysym.sym;
   int scan = e->keysym.scancode, mod = e->keysym.mod;
   if (scan < 0 || scan >= SDL_NUM_SCANCODES) return 0;
@@ -551,7 +551,9 @@ static int keyPressTaken(const SDL_KeyboardEvent *e) {
     if (typed[scan][0]) {
       key = characters = typed[scan];
     } else if (sym >= ' ' && sym < 0x7f) {
-      own[0] = (char)sym;
+      // (Without a field no text comes with a key: a letter's own.)
+      int capital = sym >= 'a' && sym <= 'z' && !(mod & KMOD_SHIFT) != !(mod & KMOD_CAPS);
+      own[0] = (char)(capital ? sym - 32 : sym);
       key = characters = own;
       // Control letters type their control character, as AppKit reports them.
       if ((mod & KMOD_CTRL) && sym >= '@') {
@@ -637,7 +639,7 @@ static void handleEvent(SDL_Event e) {
         break;
       case SDL_KEYDOWN:
         if (keyPressTaken(&e.key)) break;
-        if (g.textActive && g.textKeyCb) {
+        if ((g.textActive || e.key.keysym.sym == SDLK_TAB) && g.textKeyCb) {
           int control = (e.key.keysym.mod & KMOD_CTRL) != 0;
           const char *name = editingKey(e.key.keysym.sym, control);
           if (name) g.textKeyCb(name, (e.key.keysym.mod & KMOD_SHIFT) != 0, control);

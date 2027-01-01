@@ -260,6 +260,10 @@ public protocol HostBridge {
     /// has none says false: the runtime draws the text, the selection and the
     /// caret, and takes its keys (`Runtime.insertText`, `fieldKey`).
     var showsTextInput: Bool { get }
+    /// Whether the window asks about each key (`Runtime.focusedKeyPress`), and
+    /// sends Tab: a drawn `.focusable()` view can then have the focus. False
+    /// unless said otherwise.
+    var hearsKeys: Bool { get }
     /// Apply a programmatic edit and its UTF-16 range to the active input.
     /// Hosts without a native selection API keep their own caret.
     func setTextSelection(_ text: String, start: Int, end: Int)
@@ -318,6 +322,7 @@ public protocol HostBridge {
 extension HostBridge {
     public var caretPositions: HostCaretPositions? { nil }
     public var showsTextInput: Bool { true }
+    public var hearsKeys: Bool { false }
     public func textBlocks(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?, wrapWidth: Double) -> [HostTextBlock] { [] }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
         measureText(text, fontSize: fontSize, weight: weight, family: family, design: design, wrapWidth: nil).width

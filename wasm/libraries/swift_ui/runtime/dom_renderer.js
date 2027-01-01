@@ -239,6 +239,8 @@ export function shortcutButton(marked, target) {
 
 // What Enter presses when it has the focus.
 const BUTTONS = '[role="button"][tabindex],[role^="menuitem"],button,a[href]';
+// What a key types text into.
+const TYPED_IN = 'textarea,[contenteditable],input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"])';
 // What takes a press of its own inside a button (a row's switch or field).
 const CONTROLS = "input,textarea,select,button,a[href],iframe,[contenteditable],[tabindex]";
 
@@ -350,7 +352,12 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   if (!window.__isoShortcuts) {
     window.__isoShortcuts = true;
     const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-    document.addEventListener("keydown", (e) => {
+    // What has the focus hears a key without ⌘ or Ctrl first: a text field
+    // types it, and a `.focusable()` view's `.onKeyPress` may take it. An
+    // arrow is the shortcut's, as on the Mac.
+    const plain = (e) => !(e.metaKey || e.ctrlKey) && !e.key?.startsWith("Arrow");
+    const typed = (e) => plain(e) && [...(e.key || "")].length === 1 && !!e.target.closest?.(TYPED_IN);
+    const pressShortcut = (e) => {
       const names = { Enter: "enter", Escape: "escape", Tab: "tab", " ": "space", Backspace: "backspace",
         ArrowUp: "arrowup", ArrowDown: "arrowdown", ArrowLeft: "arrowleft", ArrowRight: "arrowright" };
       const parts = [];
@@ -366,7 +373,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       if (/^(enter|space)$/.test(parts.join("+")) && e.target.closest?.(BUTTONS)) return;
       e.preventDefault();
       button.click();
-    }, true);
+    };
+    const waits = (e) => plain(e) && !!e.target.closest?.("[data-iso-stop]");
+    document.addEventListener("keydown", (e) => { if (!typed(e) && !waits(e)) pressShortcut(e); }, true);
+    document.addEventListener("keydown", (e) => { if (!e.defaultPrevented && !typed(e) && waits(e)) pressShortcut(e); });
     // A field shows that it has the focus when the keyboard moved it there
     // (Tab), as a browser's buttons do: a field that is pressed, or that the
     // app focuses, has its caret, and SwiftUI rings none then either.
@@ -576,6 +586,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-sb-selected,.iso-sb-selected *{color:#fff !important}" +
       ".iso-sb-selected svg{color:#fff !important}" +
       ".iso-sb-header{padding:14px 20px 4px;font-size:11px;font-weight:600;color:rgba(120,120,128,0.9)}" +
+      // `.focusable()`: the Mac's ring around what is focused; with touch
+      // alone, as on the iPhone, only once a keyboard moved the focus.
+      "[data-iso-stop]{outline:none}[data-iso-stop=ring]{outline-offset:-1px}[data-iso-stop=ring]:focus-visible{outline:4px solid rgba(0,103,244,0.5)}" +
+      "@media (hover:hover) and (pointer:fine){[data-iso-stop=ring]:focus{outline:4px solid rgba(0,103,244,0.5)}}" +
       // A heading and a link are drawn as their text is anywhere else.
       ".iso-heading{margin:0}.iso-link{display:block;color:inherit;text-decoration:none}" +
       // Thin, overlay-like scrollbars everywhere (the always-on dark
@@ -620,6 +634,57 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     if (level === undefined) return "span";
     props.className = ((props.className || "") + " iso-heading").trim();
     return `h${Number(level) || 2}`;
+  }
+
+  // `.focusable()`: an element the focus can be on, whose keys `.onKeyPress`
+  // hears inside the browser's own key event, so that a press of a key may
+  // start sound. What no handler takes is the browser's (Tab, scrolling).
+  const focusWishes = new Map();  // where to report it -> whether the app wants it there
+  function focusStop(p, props) {
+    props["data-iso-stop"] = p.focusStop;
+    props.tabIndex = 0;
+    props.role = props.role || "group";
+    // A press on it, not on a field, a button or another such view in it. A
+    // tap's own press may keep the browser from moving the focus.
+    const pressed = props.onMouseDown;
+    props.onMouseDown = (e) => {
+      if (pressed) pressed(e);
+      if (e.button === 0 && e.target.closest(CONTROLS) === e.currentTarget) e.currentTarget.focus({ preventScroll: true });
+    };
+    if (p.keys) {
+      const asked = (phase) => (e) => {
+        if (e.target === e.currentTarget && !e.defaultPrevented && keyPress(p.keys, e, phase(e))) e.preventDefault();
+      };
+      props.onKeyDown = asked((e) => e.repeat ? "r" : "d");
+      if (p.keyUp === "1") props.onKeyUp = asked(() => "u");
+    }
+    if (!p.focusId) return;
+    focusWishes.set(p.focusId, p.focus === "1");
+    props["data-iso-focus"] = p.focusId;
+    props.onFocus = (e) => { if (e.target === e.currentTarget) sendEvent(p.focusId, "1"); };
+    props.onBlur = (e) => {
+      // (The window going away leaves the view focused in it.)
+      if (e.target !== e.currentTarget || document.activeElement === e.currentTarget) return;
+      const left = () => sendEvent(p.focusId, "0");
+      // To another view: that one says so first, so that a state naming one
+      // of several goes straight from the one to the other.
+      if (e.relatedTarget) e.relatedTarget.addEventListener("focusin", left, { once: true });
+      else left();
+    };
+  }
+  /** After a commit: the focus where the app asked for it. */
+  function moveFocus() {
+    for (const [id, wanted] of focusWishes) {
+      const element = findOwn(`[data-iso-focus="${CSS.escape(id)}"]`);
+      if (!element) continue;
+      // Only what the app now wants otherwise: a page drawn again before it
+      // has heard of a press leaves the focus where the press put it.
+      const before = element.__isoWanted || false;
+      element.__isoWanted = wanted;
+      if (before === wanted || (document.activeElement === element) === wanted) continue;
+      if (wanted) element.focus(); else element.blur();
+    }
+    focusWishes.clear();
   }
 
   // The address of the `Link` whose press is being answered: what the app
@@ -676,7 +741,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
   // pass the pointer through the rest (`.iso-pass`).
   const HIT_KINDS = new Set(["text", "image", "shape", "gradient", "divider", "progress"]);
   function hittable(n) {
-    if (n.tap || n.drag || n.edit) return true;
+    if (n.tap || n.drag || n.edit || n.params?.focusStop) return true;
     if (HIT_KINDS.has(n.k) || LAYER_INPUT_KINDS.has(n.k)) return true;
     if (n.gradient) return true;
     if (n.bg) return !(Array.isArray(n.bg) && n.bg.length === 4 && n.bg[3] === 0);
@@ -708,6 +773,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       props.onMouseLeave = () => sendEvent(id, "0");
     }
     if (params.shortcut) props["data-shortcut"] = params.shortcut;
+    if (params.focusStop) focusStop(params, props);
     // A Form's parts in the platform's metrics. Two columns wide, the Mac's
     // grouped form: a 13pt semibold header in the label colour, a 12pt
     // footer. One column wide, iOS 26's: 52pt rows, 26pt corners, a 17pt
@@ -4654,7 +4720,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     layersToWrite.clear();
   }
   function Committed({ children }) {
-    R.useLayoutEffect(() => { commitPending = false; writeLayers(); });
+    R.useLayoutEffect(() => { commitPending = false; writeLayers(); if (focusWishes.size) moveFocus(); });
     return children;
   }
   // Elements being moved now, and when they last were: `will-change` keeps

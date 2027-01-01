@@ -10,6 +10,7 @@
 //                 [--flag=<chrome flag>]… [--allow-errors] [--hold]
 //                 [--strict] [--cross-origin-isolated[=<embedder policy>]]
 //                 [--geolocation <latitude>,<longitude>[,<accuracy>]]
+//                 [--input]
 //                 --page "<path and query>=<out.png>" [--page …]
 //
 // Each page is loaded in turn and waited for until `--until` (a JavaScript
@@ -35,6 +36,11 @@
 // that didn't load, a page that is wider than its window, and a link to a page of the
 // site that isn't there. A width under 500 is then a phone's, its viewport
 // `<meta>` honoured.
+//
+// `--input` has the page ask for real key presses and clicks, which a script
+// can't make: it puts them into `window.browserInput`, each `["key",
+// "Shift+Tab"]`, `["hold", " "]` (pressed, repeated twice and let go) or
+// `["click", x, y]`, and `window.browserInputDone()` is called after each.
 //
 // `--cross-origin-isolated` serves the site with COOP same-origin and COEP
 // credentialless (or the embedder policy given: require-corp), as a page
@@ -68,6 +74,7 @@ struct Options {
     var allowErrors = false
     var strict = false
     var hold = false
+    var input = false
     var requests = ""
     var dom = false
     var reference = ""
@@ -107,6 +114,7 @@ struct Options {
             case "--allow-errors": options.allowErrors = true
             case "--strict": options.strict = true
             case "--hold": options.hold = true
+            case "--input": options.input = true
             case "--requests": options.requests = value(argument)
             case "--dom": options.dom = true
             case "--reference": options.reference = value(argument)
@@ -287,6 +295,43 @@ let visitorsLook = #"""
 })()
 """#
 
+/// Chrome's names for the keys that aren't their own character: its code, and
+/// what it types.
+let keyNames: [String: (code: Int, text: String?)] = [
+    "Enter": (13, "\r"), "Escape": (27, nil), "Tab": (9, nil), " ": (32, " "), "Backspace": (8, nil),
+    "ArrowLeft": (37, nil), "ArrowUp": (38, nil), "ArrowRight": (39, nil), "ArrowDown": (40, nil),
+]
+
+/// The next key or click the page asked for (`--input`); false where it asked
+/// for none.
+func pressNext(session: String) -> Bool {
+    let taken = chrome.send("Runtime.evaluate", ["expression": "(window.browserInput || []).shift()", "returnByValue": true], session: session)
+    guard let asked = (taken?["result"] as? [String: Any])?["value"] as? [Any], let kind = asked.first as? String else { return false }
+    if kind == "click", asked.count == 3, let x = (asked[1] as? NSNumber)?.doubleValue, let y = (asked[2] as? NSNumber)?.doubleValue {
+        for type in ["mousePressed", "mouseReleased"] {
+            chrome.send("Input.dispatchMouseEvent", ["type": type, "x": x, "y": y, "button": "left", "clickCount": 1], session: session)
+        }
+    } else if kind == "key" || kind == "hold", asked.count == 2, let name = asked[1] as? String {
+        let parts = name.split(separator: "+").map(String.init), key = parts.last ?? name
+        var modifiers = 0
+        for (bit, modifier) in ["Alt", "Control", "Meta", "Shift"].enumerated() where parts.dropLast().contains(modifier) { modifiers |= 1 << bit }
+        let known = keyNames[key]
+        let code = known?.code ?? key.uppercased().unicodeScalars.first.map { Int($0.value) } ?? 0
+        var event: [String: Any] = ["key": key, "windowsVirtualKeyCode": code, "modifiers": modifiers]
+        let text = known.map(\.text) ?? key
+        for type in kind == "hold" ? ["keyDown", "repeat", "repeat", "keyUp"] : ["keyDown", "keyUp"] {
+            event["type"] = type == "repeat" ? "keyDown" : type
+            event["autoRepeat"] = type == "repeat"
+            event["text"] = type == "keyUp" || modifiers & 7 != 0 ? nil : text
+            chrome.send("Input.dispatchKeyEvent", event, session: session)
+        }
+    } else {
+        failures.append("--input: \(asked) is no key and no click")
+    }
+    chrome.send("Runtime.evaluate", ["expression": "window.browserInputDone()"], session: session)
+    return true
+}
+
 /// How many pixels of two PNGs differ, counted in the page's canvas (no PNG
 /// decoder here off Apple's platforms); every pixel of the larger when their
 /// sizes differ.
@@ -345,6 +390,7 @@ for page in options.pages {
     let deadline = Date().addingTimeInterval(options.timeout)
     var ready = false
     while Date() < deadline {
+        if options.input, pressNext(session: session) { continue }
         let result = chrome.send("Runtime.evaluate", ["expression": "Boolean(\(options.until))", "returnByValue": true], session: session)
         if ((result?["result"] as? [String: Any])?["value"] as? Bool) == true {
             ready = true

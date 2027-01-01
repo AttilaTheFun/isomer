@@ -25,6 +25,7 @@ swift_binary(
         "DividerTests.swift",
         "DragBench.swift",
         "FieldEditorTests.swift",
+        "FocusTests.swift",
         "FrameWorkTests.swift",
         "ListRowSpanTests.swift",
         "OutlineRowsTests.swift",

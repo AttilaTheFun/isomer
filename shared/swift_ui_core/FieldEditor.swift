@@ -371,6 +371,7 @@ extension Runtime {
     /// it means nothing to a field.
     @discardableResult
     public func fieldKey(_ key: String, shift: Bool, control: Bool) -> Bool {
+        if key == "tab", focusedField?.textEditor != true || shift { return tabFocus(backward: shift) }
         guard editsFields, let host, let field = focusedField else { return false }
         switch key {
         case "return":
@@ -384,14 +385,7 @@ extension Runtime {
                 textSubmitted(endEditing: true)
             }
         case "escape": blurTextInput()
-        case "tab":
-            if field.textEditor, !shift { insertText("\t"); return true }
-            let fields = textFieldRegions.filter(\.hittable)
-            guard fields.count > 1, let at = fields.firstIndex(where: { $0.path == field.path }) else { return true }
-            let next = fields[(at + (shift ? fields.count - 1 : 1)) % fields.count]
-            focusTextField(next)
-            fieldEditor(next.path).select(0..<next.get().utf16.count)
-            reportSelection(next)
+        case "tab": insertText("\t")
         case "v" where control:
             if let words = host.hostValue("pasteboard") { insertText(words) }
         default:
@@ -415,7 +409,7 @@ extension Runtime {
         setNeedsRender()
     }
 
-    private func reportSelection(_ field: TextFieldRegion) {
+    func reportSelection(_ field: TextFieldRegion) {
         let editor = fieldEditor(field.path)
         field.document?.select(editor.selection, draggingStart: editor.head < editor.anchor)
         field.selectionSet?(editor.selection.lowerBound, editor.selection.upperBound)

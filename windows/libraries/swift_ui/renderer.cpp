@@ -771,6 +771,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       if (g.pointerCb)
         g.pointerCb(2, GET_X_LPARAM(lParam) / g.dpiScale, GET_Y_LPARAM(lParam) / g.dpiScale);
       return 0;
+    // With a drawn view focused (`.focusable()`), the window has the keyboard.
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+      if (KeyPressTaken(hwnd, msg, wParam, lParam)) return 0;
+      break;
     case WM_LBUTTONDOWN:
       SetCapture(hwnd);
       if (g.pointerCb)

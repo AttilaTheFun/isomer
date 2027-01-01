@@ -921,3 +921,10 @@ own changes, and this page gathers them.
   their last; the first was the middle. A view without text stands on the line,
   and a symbol as a capital of its size does. On Linux, on Windows and with
   the GPU renderers both are still the middle.
+- **`.onKeyPress` asks the outermost handler first**, as SwiftUI does, where it
+  asked the innermost. With handlers in one another, one that relied on the
+  inner taking a key has to leave it: have the outer return `.ignored` for what
+  the inner wants (while its state says the inner view has the focus, say), or
+  put the one that should win on the outside. docs/keyboard.md has the order.
+- **A plain key's `.keyboardShortcut` doesn't fire from a text field** on the
+  web: Space or a letter is typed, as in SwiftUI. It was the shortcut's.

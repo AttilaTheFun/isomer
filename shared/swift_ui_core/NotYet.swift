@@ -573,11 +573,6 @@ extension View {
     public nonisolated func defaultAppStorage(_ store: UserDefaults) -> some View { self }
 }
 
-extension View {
-    @available(*, unavailable, message: "Not yet in Isomer: Data flow (docs/parity/SwiftUI.md)")
-    public nonisolated func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
-}
-
 extension Binding {
     @available(*, unavailable, message: "Not yet in Isomer: Data flow (docs/parity/SwiftUI.md)")
     public var transaction: Transaction { fatalError() }

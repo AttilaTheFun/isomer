@@ -616,7 +616,7 @@ if has web; then
         //isomer/tests/side_modules:side_module_render_test //isomer/tests/side_modules:side_module_render_node_test \
         $site_tests //swift_ffi/typescript:all //swift_ffi/typescript:ts_transitive_typecheck_test \
         //isomer/tests/wasm_engines:wasmkit_networking_test //isomer/tests/web_threads:all \
-        //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test //isomer/tests/site:all //isomer/tests/picture_sizes:all
+        //isomer/tests/wasm_reverse_cxx:all //isomer/tests/notices:web_notices_test //isomer/tests/site:all //isomer/tests/picture_sizes:all //isomer/tests/keyboard_focus:all
     results+=($?)
 fi
 if has linux; then
