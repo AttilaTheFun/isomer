@@ -204,6 +204,7 @@ struct LinuxHostBridge: HostBridge, SymbolOutlining {
     /// The window has no text field to lay over the drawn one: the runtime
     /// draws the text being edited, and takes what is typed (below).
     var showsTextInput: Bool { false }
+    var hearsKeys: Bool { true }
 
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
         iso_begin_text_input()

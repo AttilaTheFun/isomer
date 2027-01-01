@@ -540,15 +540,18 @@ package final class RenderNode {
     /// `.onSubmit`: Return in the field (hosts: Enter without Shift/Option
     /// in a multi-line field submits; Shift+Enter inserts a newline).
     var textSubmit: (() -> Void)?
-    /// `.onKeyPress` handlers for a text field, innermost first.
+    /// `.onKeyPress` handlers around a text field or a `.focusable()` view,
+    /// outermost first.
     var keyPress: [KeyPressHandler] = []
+    /// `.focusable()`: the view can have the keyboard's focus.
+    var focusStop: FocusStop?
     /// `.textFieldStyle` for this field (nil = the host's default).
     var textFieldStyle: String?
     /// `.keyboardType` / `.textInputAutocapitalization` / `.autocorrectionDisabled`.
     var keyboardType: String?
     var autocapitalization: String?
     var autocorrectionDisabled = false
-    /// `.focused($state)`: whether the guest wants this field focused, and
+    /// `.focused($state)`: whether the app wants this field or view focused, and
     /// where the host reports focus changes (the keyboard coming and going).
     var focusGet: (() -> Bool)?
     var focusSet: ((Bool) -> Void)?
@@ -737,6 +740,7 @@ final class _EnvironmentStorage {
     var tint: Color?
     var onSubmit: (() -> Void)?
     var keyPressHandlers: [KeyPressHandler] = []
+    var focusEffectDisabled = false
     var textFieldStyle: String?
     var listStyle: String?
     var listRowSeparators: Bool = true
@@ -796,6 +800,7 @@ final class _EnvironmentStorage {
         tint = other.tint
         onSubmit = other.onSubmit
         keyPressHandlers = other.keyPressHandlers
+        focusEffectDisabled = other.focusEffectDisabled
         textFieldStyle = other.textFieldStyle
         listStyle = other.listStyle
         listRowSeparators = other.listRowSeparators
@@ -912,6 +917,11 @@ public struct EnvironmentValues {
     var keyPressHandlers: [KeyPressHandler] {
         get { _storage.keyPressHandlers }
         set { _makeUnique(); _storage.keyPressHandlers = newValue }
+    }
+    /// `.focusEffectDisabled()`: a focused view shows no ring.
+    var focusEffectDisabled: Bool {
+        get { _storage.focusEffectDisabled }
+        set { _makeUnique(); _storage.focusEffectDisabled = newValue }
     }
     /// `.textFieldStyle` in scope ("plain" / "roundedBorder" / "automatic").
     var textFieldStyle: String? {

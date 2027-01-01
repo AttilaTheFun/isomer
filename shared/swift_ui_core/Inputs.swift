@@ -72,7 +72,7 @@ extension TextField: _PrimitiveView {
         if ctx.env.isEnabled {
             node.textSet = { binding.wrappedValue = $0 }
             node.textSubmit = ctx.env.onSubmit
-            node.keyPress = ctx.env.keyPressHandlers.reversed()
+            node.keyPress = ctx.env.keyPressHandlers
             if let selection {
                 selection.connect(text: text, to: node, at: ctx.path)
             }
@@ -180,7 +180,7 @@ extension TextEditor: _PrimitiveView {
         if ctx.env.isEnabled {
             node.textSet = { binding.wrappedValue = $0 }
             selection?.connect(text: text, to: node, at: ctx.path)
-            node.keyPress = ctx.env.keyPressHandlers.reversed()
+            node.keyPress = ctx.env.keyPressHandlers
         }
         return node
     }

@@ -252,18 +252,20 @@ final class RenderPass {
     var sliderRegions: [SliderRegion] = []
     var dragRegions: [DragRegion] = []
     var textFieldRegions: [TextFieldRegion] = []
+    /// What the keyboard's focus can be on, in the tree's order.
+    var focusStops: [FocusStopRegion] = []
     var hostViews: [(spec: HostViewSpec, frame: CGRect)] = []
     var coveredViews: Set<String> = []
 
     // Focus, scroll physics and events from embedded views outlive hit
     // testing. Leave those registrations in place behind a cover.
     struct RegionStart {
-        var taps = 0, drags = 0, sliders = 0, fields = 0, scrolls = 0, views = 0
+        var taps = 0, drags = 0, sliders = 0, fields = 0, scrolls = 0, views = 0, stops = 0
     }
 
     var regionStart: RegionStart {
         RegionStart(taps: tapRegions.count, drags: dragRegions.count, sliders: sliderRegions.count,
-                    fields: textFieldRegions.count, scrolls: scrollRegions.count, views: hostViews.count)
+                    fields: textFieldRegions.count, scrolls: scrollRegions.count, views: hostViews.count, stops: focusStops.count)
     }
 
     func cover(since start: RegionStart = RegionStart()) {
@@ -272,6 +274,7 @@ final class RenderPass {
         for i in start.sliders..<sliderRegions.count { sliderRegions[i].hittable = false }
         for i in start.fields..<textFieldRegions.count { textFieldRegions[i].hittable = false }
         for i in start.scrolls..<scrollRegions.count { scrollRegions[i].hittable = false }
+        for i in start.stops..<focusStops.count { focusStops[i].hittable = false }
         for i in start.views..<hostViews.count { coveredViews.insert(hostViews[i].spec.id) }
     }
 
@@ -346,6 +349,7 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var hearsKeys: Bool { base.hearsKeys }
     var embedsWebViews: Bool { base.embedsWebViews }
     func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
@@ -497,6 +501,7 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
 
     var caretPositions: HostCaretPositions? { base.caretPositions }
     var showsTextInput: Bool { base.showsTextInput }
+    var hearsKeys: Bool { base.hearsKeys }
     var embedsWebViews: Bool { base.embedsWebViews }
     func endWebView(id: String) { base.endWebView(id: id) }
     func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {
@@ -1245,7 +1250,13 @@ package final class Runtime {
     // Let touch hosts present their system edit menu at the drawn selection.
     // The native input owns the edit actions but has no visible hit target.
     package private(set) var showDocumentMenu = false
-    var focusedFieldPath: String?
+    var focusedFieldPath: String? { didSet { if focusedFieldPath != oldValue { focusMoved() } } }
+    /// The `.focusable()` views and fields drawn, and which of the views has
+    /// the focus (FocusStops.swift).
+    var focusStops: [FocusStopRegion] = []
+    var focusedStopPath: String? { didSet { if focusedStopPath != oldValue { focusMoved() } } }
+    var focusTold: (path: String, set: ((Bool) -> Void)?)?
+    var focusWished: [String: Bool] = [:]
     var focusedFieldSet: ((String) -> Void)?
     /// What a drawn field holds since the last frame (FieldEditor.swift).
     var typed: (path: String, text: String, over: String)?
@@ -1628,6 +1639,9 @@ package final class Runtime {
     /// Set by a field's key handler when an `.onKeyPress` action took the
     /// key (read back by `keyPressEvent`).
     var keyPressHandled = false
+    /// The view whose host said that it has the focus, and where to say that
+    /// it no longer does, once it has left the tree (a host needn't know).
+    package var hostFocus: (id: String, set: (Bool) -> Void)?
 
     /// Node ids whose onAppear already fired under a component-system renderer.
     var treeAppearedIDs: Set<String> = []
@@ -2083,6 +2097,7 @@ package final class Runtime {
 
         // Drawn press feedback (self-drawing renderers) sits above all content.
         drawPressFeedback(pass)
+        drawFocusRing(pass.focusStops)
         // Metal closes the drawing pass before native overlay reconciliation.
         drawnSelection.draw(pass.selectableText, in: CGRect(x: 0, y: 0, width: width, height: height), host: host)
 
@@ -2143,6 +2158,7 @@ package final class Runtime {
         dragRegions = pass.dragRegions
         textFieldRegions = pass.textFieldRegions
         typed = nil
+        focusStops = pass.focusStops
         if !fieldEditors.isEmpty {
             fieldEditors = fieldEditors.filter { key, _ in textFieldRegions.contains { $0.path == key } }
         }
@@ -2178,6 +2194,7 @@ package final class Runtime {
                 blurTextInput()
             }
         }
+        moveFocusAsAsked()
 
         // Lifecycle diffing: fire onAppear for new identities, onDisappear
         // for ones that left the tree.
@@ -2217,6 +2234,12 @@ package final class Runtime {
     /// each time they hand a tree to their consumer.
     public func installTreeHandlers(_ handlers: [String: (String) -> Void]) {
         treeHandlers = handlers
+        // The focused view left the tree: its state says so, and none of its
+        // handlers hears another key.
+        if let focus = hostFocus, handlers[focus.id] == nil {
+            hostFocus = nil
+            focus.set(false)
+        }
     }
 
     /// Fire lifecycle for nodes newly in the tree (data loads live in
@@ -2689,6 +2712,7 @@ package final class Runtime {
                     return
                 }
                 if showing { setNeedsRender() }
+                if pressedTap == nil || pressedTap?.feedback == PressFeedback.none { pressFocusStop(at: point) }
                 if available, mouseDown, pressField(at: point) {
                     pressedTap = nil
                     sheetCandidate = nil
@@ -3432,6 +3456,9 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 actionAt: node.tapAt.map { at in { at(CGPoint(x: $0.x - origin.x, y: $0.y - origin.y)) } },
                 pressed: node.buttonDisabled ? nil : node.pressChanged))
         }
+        if node.focusStop != nil, let path = node.identityPath {
+            pass.noteFocusStop(node, path: path, field: false)
+        }
         if let gesture = node.dragGesture {
             let hit = pass.currentClip.map { node.frame.clipped(to: $0) } ?? node.frame
             pass.dragRegions.append(DragRegion(hitRect: hit, rect: node.frame,
@@ -3629,6 +3656,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         pass.hostViews.append((spec, node.frame))
 
     case .textField(let placeholder):
+        if let path = node.identityPath, node.textSet != nil { pass.noteFocusStop(node, path: path, field: true) }
         let multiline = !node.secureEntry && (node.textEditor || node.textAxis == .vertical)
         let focused = Runtime.shared.focusedFieldPath == node.identityPath
         if let container = node.document, node.textEditor, !node.secureEntry,

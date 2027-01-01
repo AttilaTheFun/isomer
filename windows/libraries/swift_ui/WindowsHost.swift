@@ -98,6 +98,8 @@ struct WindowsHostBridge: HostBridge, SymbolOutlining {
 
     func endHostViewSync() { iso_host_sync_end() }
 
+    var hearsKeys: Bool { true }
+
     func beginTextInput(_ text: String, in rect: CGRect, fontSize: Double) {
         beginTextInput(text, in: rect, fontSize: fontSize, secure: false, multiline: false, monospaced: false)
     }
@@ -223,7 +225,7 @@ func windowsTextSubmit() {
 
 func windowsKeyPress(_ utf8: UnsafePointer<CChar>?) -> Int32 {
     guard let utf8 else { return 0 }
-    return Runtime.shared.focusedKeyPress(String(cString: utf8)) ? 1 : 0
+    return Runtime.shared.windowKeyPress(String(cString: utf8)) ? 1 : 0
 }
 
 // MARK: - Synchronous paint (interactive resize)

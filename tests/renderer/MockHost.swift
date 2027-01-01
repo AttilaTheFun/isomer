@@ -30,6 +30,7 @@ final class StubHost: HostBridge {
     var caretPositions: HostCaretPositions?
     /// Linux's window has no text field to show: false there.
     var showsTextInput = true
+    var hearsKeys = false
     /// Linux's window embeds WebKitGTK: true there.
     var embedsWebViews = false
     var webViews: [String] = [], endedWebViews: [String] = []

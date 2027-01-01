@@ -102,8 +102,8 @@ public struct KeyPress: Sendable {
     }
 }
 
-/// A view's key handlers in scope, innermost first: the focused field asks
-/// each in turn until one takes the key.
+/// A view's key handlers in scope, outermost first, as SwiftUI asks them: a
+/// key goes to each in turn until one takes it, then to what has the focus.
 struct KeyPressHandler {
     let phases: KeyPress.Phases
     let action: (KeyPress) -> KeyPress.Result
@@ -117,9 +117,10 @@ extension [KeyPressHandler] {
 }
 
 extension View {
-    /// `.onKeyPress(phases:action:)`: key presses while a text field in
-    /// this subtree has focus (the field is where the platforms deliver
-    /// keys); `.handled` keeps the key from being typed.
+    /// `.onKeyPress(phases:action:)`: key presses while a view in this
+    /// subtree has the focus, a text field or a `.focusable()` view.
+    /// `.handled` keeps the key from what has the focus, and from the
+    /// handlers further in.
     nonisolated public func onKeyPress(
         phases: KeyPress.Phases = [.down, .repeat],
         action: @escaping (KeyPress) -> KeyPress.Result
@@ -166,12 +167,12 @@ extension Runtime {
     }
 
     /// A key in a window whose fields are drawn (Linux, Windows), asked of
-    /// the focused field's handlers before the field gets it
+    /// the focused view's handlers before a field gets it
     /// (`KeyPress(hostValue:)`): true when one took it.
     public func focusedKeyPress(_ value: String) -> Bool {
-        guard let path = focusedFieldPath,
-              let handlers = textFieldRegions.last(where: { $0.path == path })?.keyPress, !handlers.isEmpty,
-              let press = KeyPress(hostValue: value) else { return false }
+        let handlers = focusedFieldPath.map { path in textFieldRegions.last { $0.path == path }?.keyPress ?? [] }
+            ?? focusedStop?.keyPress ?? []
+        guard !handlers.isEmpty, let press = KeyPress(hostValue: value) else { return false }
         return handlers.take(press)
     }
 }

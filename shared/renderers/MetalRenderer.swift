@@ -986,6 +986,7 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
 
     public var caretPositions: HostCaretPositions? { services.caretPositions }
     public var showsTextInput: Bool { services.showsTextInput }
+    public var hearsKeys: Bool { services.hearsKeys }
     public var embedsWebViews: Bool { services.embedsWebViews }
     public func endWebView(id: String) { services.endWebView(id: id) }
     public func textAdvance(_ text: String, fontSize: Double, weight: Int, family: String?, design: String?) -> Double {

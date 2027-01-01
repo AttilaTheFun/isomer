@@ -248,6 +248,9 @@ Linux and Windows are T3, wasm and Android T2, iOS and macOS T1 (2026-10-13).
   `TabView { Group { if … } }`, with or without a `.tabItem`: in SwiftUI
   (iOS 27.2) they run with the first view and not again, and `.onDisappear`
   never does; in Isomer they go by the views, as in a `Tab { … }` in both.
+- **`.focusable()` on Android, and where the GPU draws the page on the web:**
+  the view is drawn and never has the focus. Neither does it in a feature that
+  Isomer draws in an Apple app (docs/keyboard.md).
 - **`.keyboardType(_:)` on the drawn renderers**: Compose and the web's DOM
   renderer show the keyboard a field asks for; where Isomer draws the field
   itself (the GPU renderer, on Android and the web) its typing overlay still

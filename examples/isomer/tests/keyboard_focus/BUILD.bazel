@@ -1,0 +1,49 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The renderer's modules.
+_MODULES = ["@isomer//wasm/libraries/swift_ui:runtime/%s.js" % name for name in [
+    "dom_core",
+    "dom_renderer",
+    "field_text",
+    "file_system",
+    "flat_tree",
+    "fonts",
+    "imported_files",
+    "map_surface",
+    "raster",
+    "render_style",
+    "split_module",
+    "symbols",
+]]
+
+# The keyboard's focus on a `.focusable()` view, with real keys and presses: a
+# script's own events move no focus, and start no sound.
+sh_test(
+    name = "keyboard_focus_test",
+    size = "medium",
+    srcs = ["keyboard_focus_test.sh"],
+    args = ["$(rootpath @isomer//tools/testing/browser_check)"] + select({
+        "//isomer/tests/platforms:linux_arm64": ["$(rootpath @chrome_linux_arm64//:chrome)"],
+        "//isomer/tests/platforms:linux_x86_64": ["$(rootpath @chrome_linux_x86_64//:chrome)"],
+        "//conditions:default": ["''"],
+    }) + [
+        "$(rootpath keyboard_focus.html)",
+    ] + ["$(rootpath %s)" % module for module in _MODULES],
+    data = [
+        "keyboard_focus.html",
+        "@isomer//tools/testing/browser_check",
+    ] + _MODULES + select({
+        "//isomer/tests/platforms:linux_arm64": [
+            "@chrome_linux_arm64//:chrome",
+            "@chrome_linux_arm64//:files",
+        ],
+        "//isomer/tests/platforms:linux_x86_64": [
+            "@chrome_linux_x86_64//:chrome",
+            "@chrome_linux_x86_64//:files",
+        ],
+        "//conditions:default": [],
+    }),
+    # Chrome starts its own sandbox (or, as root in a container, none):
+    # not inside Bazel's.
+    tags = ["no-sandbox"],
+)
