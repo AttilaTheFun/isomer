@@ -846,3 +846,14 @@ own changes, and this page gathers them.
   stack the first two ran once a view. With no view in the group they don't
   run: put one on the stack or list itself if it is to load what the group
   shows.
+
+## From 0.89 to 0.90
+
+- **Several views directly in a `ScrollView`, a window, a sheet, a cover, a
+  popover or a `NavigationStack` stand one below the other**, as SwiftUI has
+  them; they were on top of each other. If you relied on that, for a
+  background behind the content for example, put them in a `ZStack` or use
+  `.background` or `.overlay`. Views in a `GeometryReader` or an `overlay`
+  still overlap, as in SwiftUI.
+- **A tap beside an alert no longer closes it.** One of its buttons does, or
+  Back on Android.
