@@ -520,7 +520,9 @@ package final class MetalRenderer: HostBridge, TreeRenderer, ControlRasterDrawin
 
     private func flushRects() {
         guard !pendingRects.isEmpty, let pass else { return }
-        pass.drawRects(instances: pendingRects)
+        let clip = imageClips.isEmpty ? nil : RoundedImageClip.circleClipper(
+            imageClips.map(\.clip), scale: surface.displayScale, transform: transform)
+        pass.drawRects(instances: pendingRects, clipped: clip)
         pendingRects = []
     }
 

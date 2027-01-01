@@ -189,8 +189,8 @@ package final class MetalDrawingPass {
         encoder?.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertices.count / 6)
     }
 
-    package func drawRects(instances: [Float]) {
-        let vertices = expandRectInstances(instances)
+    package func drawRects(instances: [Float], clipped: ((SIMD4<Float>) -> [Float]?)? = nil) {
+        let vertices = expandRectInstances(instances, clipped: clipped)
         guard !vertices.isEmpty else { return }
         encoder?.setRenderPipelineState(pipelines.rectPipeline)
         setVertexData(vertices)

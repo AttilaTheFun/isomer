@@ -157,4 +157,19 @@ package struct RoundedImageClip {
         }
         return result
     }
+
+    /// Plain fills use a rectangle pipeline. Intersect their quads with
+    /// circular clips in the same coordinates as pictures and glyphs.
+    /// The scissor already handles the straight sides of the clip.
+    package static func circleClipper(
+        _ clips: [Self], scale: CGFloat, transform: DrawingTransform
+    ) -> ((SIMD4<Float>) -> [Float]?)? {
+        let discs = clips.filter { $0.rect.width == $0.rect.height && $0.radius * 2 == $0.rect.width }
+        guard !discs.isEmpty else { return nil }
+        return { quad in
+            let bounds = CGRect(x: CGFloat(quad.x), y: CGFloat(quad.y), width: CGFloat(quad.z), height: CGFloat(quad.w))
+            guard discs.contains(where: { $0.needsClipping(bounds, image: transform) }) else { return nil }
+            return vertices(in: bounds, clips: discs, scale: scale, image: transform)
+        }
+    }
 }
