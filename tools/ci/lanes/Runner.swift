@@ -41,6 +41,7 @@ public struct Runner {
         var failedLine: Int?
         let started = Self.now()
         var told = started
+        var memory = Memory()
 
         func end(_ index: Int, _ ending: Ending, began: Int) {
             lines[index].ending = ending
@@ -91,9 +92,10 @@ public struct Runner {
                 _ = id
                 end(index, .tooLong, began: began)
             }
+            memory.look { running.values.map(\.line).sorted().map { lines[$0].step.name } }
             if Self.now() - told >= 60 {
                 told = Self.now()
-                say("== \(Self.clock(told - started)) still: " + running.values.sorted { $0.line < $1.line }
+                say("== \(Self.clock(told - started)), \(Memory.now.map(Memory.words) ?? "memory unknown"), still: " + running.values.sorted { $0.line < $1.line }
                     .map { "\(lines[$0.line].step.name) (\(Self.clock(told - $0.began)))" }.joined(separator: ", "))
             }
         }
@@ -107,7 +109,7 @@ public struct Runner {
             for line in lines where line.ending == .stopped { show(line) }
             if let failedLine { show(lines[failedLine]) }
         }
-        return Report(lines: lines, failure: failure, left: left)
+        return Report(lines: lines, failure: failure, left: left, memory: Self.words(memory))
     }
 
     /// Ends everything the steps started, and waits for it: what won't end.
@@ -154,6 +156,12 @@ public struct Runner {
         }
     }
 
+    private static func words(_ memory: Memory) -> String {
+        guard let peak = memory.peak else { return "Memory: not known here." }
+        let limit = Memory.limit.map { " of \(Memory.words($0))" } ?? ""
+        return "Memory: at most \(Memory.words(peak.bytes))\(limit), with \(peak.steps.joined(separator: "; "))."
+    }
+
     static func clock(_ seconds: Int) -> String {
         let rest = seconds % 60
         return "\(seconds / 60):\(rest < 10 ? "0" : "")\(rest)"
@@ -178,6 +186,7 @@ extension Report {
         for line in lines {
             text += "| \(line.step.lane) | \(line.step.name) | \(Runner.clock(line.seconds)) | \(Runner.words(line.ending)) |\n"
         }
+        text += "\n\(memory)\n"
         if let failure { text += "\n**\(failure)**\n" }
         if !left.isEmpty { text += "\nStill running: \(left.map(String.init).joined(separator: ", "))\n" }
         return text

@@ -109,6 +109,8 @@ public struct Report: Sendable {
     public var failure: String?
     /// Processes of its own that it couldn't end.
     public var left: [Int32]
+    /// The most memory the container used, of how much, and when.
+    public var memory: String
 
     /// Every step there is ran to its own end and returned 0.
     public var passed: Bool {
@@ -121,7 +123,7 @@ public enum Environment {
     /// what its ID token is asked with, GitHub's tokens and any like them.
     public static func isSecret(_ name: String) -> Bool {
         ["NIMBUS_GRANT", "NIMBUS_KEYS", "ACTIONS_ID_TOKEN_REQUEST_URL"].contains(name)
-            || ["TOKEN", "GRANT", "SECRET", "PASSWORD"].contains { name.hasSuffix($0) }
+            || ["TOKEN", "GRANT", "SECRET", "PASSWORD", "API_KEY", "PRIVATE_KEY"].contains { name.hasSuffix($0) }
     }
 
     static func of(_ step: Step, from own: [String: String]) throws -> [String: String] {

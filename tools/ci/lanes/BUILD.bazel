@@ -18,6 +18,7 @@ swift_binary(
 swift_library(
     name = "lanes_library",
     srcs = [
+        "Memory.swift",
         "Plan.swift",
         "Processes.swift",
         "ReleasePlan.swift",

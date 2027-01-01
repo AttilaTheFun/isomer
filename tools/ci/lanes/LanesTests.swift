@@ -114,8 +114,8 @@ struct LanesTests {
     }
 
     @Test func secretsReachOnlyTheStepsThatNameThem() throws {
-        let secrets = ["NIMBUS_GRANT": "g", "GH_TOKEN": "t", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "i", "ACTIONS_ID_TOKEN_REQUEST_URL": "u"]
-        let print = "env | grep -cE '^(NIMBUS_GRANT|GH_TOKEN|ACTIONS_ID_TOKEN)' || true; env | grep -o '^GH_TOKEN' || true; echo \"$PLAIN\""
+        let secrets = ["NIMBUS_GRANT": "g", "GH_TOKEN": "t", "SOME_API_KEY": "k", "SOME_PRIVATE_KEY": "p", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "i", "ACTIONS_ID_TOKEN_REQUEST_URL": "u"]
+        let print = "env | grep -cE '^(NIMBUS_GRANT|GH_TOKEN|SOME_|ACTIONS_ID_TOKEN)' || true; env | grep -o '^GH_TOKEN' || true; echo \"$PLAIN\""
         let (status, output) = try run(
             [step("plain", lane: "a", print), step("asks", lane: "b", needs: ["GH_TOKEN"], print)],
             environment: secrets.merging(["PLAIN": "seen"]) { $1 })
@@ -133,6 +133,21 @@ struct LanesTests {
         #expect(status != 0)
         #expect(try log("long").split(separator: "\n").count == 200_000)
         #expect(try log("fails") == "out\nerror\n")
+    }
+
+    /// The summary says how near the container was to its limit, and with what.
+    @Test func theMostMemoryIsSaid() throws {
+        // 300 MB of a program's own for two seconds, in a step beside an idle one.
+        let (status, output) = try run([
+            step("idle", lane: "a", "sleep 3"),
+            step("large", lane: "b", "head -c 300000000 /dev/zero | tail -c 300000000 | (sleep 2; cat > /dev/null)"),
+        ])
+        #expect(status == 0, "\(output)")
+        guard FileManager.default.fileExists(atPath: "/sys/fs/cgroup/memory.stat") else {
+            #expect(output.contains("Memory: not known here."), "\(output)")
+            return
+        }
+        #expect(output.contains(#/Memory: at most \d+\.\d GB( of \d+\.\d GB)?, with (idle|large|idle; large)\./#), "\(output)")
     }
 
     @Test func aPlanThatCantRunIsRefused() throws {
