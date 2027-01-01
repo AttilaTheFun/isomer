@@ -41,6 +41,140 @@ func checkFrameWork(_ mock: MockRenderer) {
         runtime.renderFrame()
     }
 
+    // No other app view surrounds this view. The split contents have no
+    // rebuild site of their own, but a write must still refresh both labels.
+    struct Loose: View {
+        @State var number = 1
+        var body: some View {
+            let _ = { counts[-4] = $number }()
+            Text("Left \(number)")
+            Text("Right \(number)")
+        }
+    }
+    do {
+        let saved = runtime.partialFramesEnabled
+        defer {
+            runtime.partialFramesEnabled = saved
+            counts[-4] = nil
+        }
+        for partial in [true, false] {
+            runtime.partialFramesEnabled = partial
+            show(VStack { Loose().frame(width: 114) })
+            expect(shows("Left 1") && shows("Right 1"), "the two views start together")
+            for k in [2, 8, 1] {
+                counts[-4]?.wrappedValue = k
+                settle()
+                expect(shows("Left \(k)") && shows("Right \(k)"),
+                       "state in a split body without a parent, value \(k), partial \(partial)")
+            }
+        }
+    }
+
+    // Compare with and without an enclosing app view. The binding's
+    // state lives on a sibling which only passes it through, never reads it.
+    do {
+        struct CountSource: View {
+            @State var count = 1
+            var body: some View {
+                counts[-5] = $count
+                return Text("Source")
+            }
+        }
+        struct BoundPair: View {
+            @Binding var count: Int
+            var body: some View {
+                Text("Binding A \(count)")
+                Text("Binding B \(count)")
+            }
+        }
+        struct NestedPair: View {
+            var body: some View {
+                Loose().frame(height: 40)
+                Text("Outer second")
+            }
+        }
+        struct WrappedPair: View {
+            var body: some View {
+                VStack { NestedPair().frame(width: 114) }
+            }
+        }
+        @available(macOS 14.0, iOS 17.0, *)
+        struct ObservedPair: View {
+            let model: ReuseModel
+            var body: some View {
+                Text("A \(model.label)")
+                Text("B \(model.label)")
+            }
+        }
+        let saved = runtime.partialFramesEnabled
+        let reuseAtStart = runtime.subtreeReuseEnabled
+        defer {
+            runtime.partialFramesEnabled = saved
+            runtime.subtreeReuseEnabled = reuseAtStart
+            counts[-4] = nil
+            counts[-5] = nil
+        }
+        func check(_ sample: String, _ value: String, _ valid: Bool) {
+            expect(valid, "\(sample) \(value), partial \(runtime.partialFramesEnabled), reuse \(runtime.subtreeReuseEnabled)")
+        }
+        for reuse in [true, false] {
+            runtime.subtreeReuseEnabled = reuse
+            for partial in [true, false] {
+                runtime.partialFramesEnabled = partial
+                let relay = Binding<Int>(get: { counts[-5]?.wrappedValue ?? -9 },
+                                         set: { counts[-5]?.wrappedValue = $0 })
+                for framed in [true, false] {
+                    counts[-5] = nil
+                    if framed {
+                        show(VStack {
+                            CountSource()
+                            BoundPair(count: relay).frame(width: 98)
+                        })
+                    } else {
+                        show(VStack {
+                            CountSource()
+                            BoundPair(count: relay)
+                        })
+                    }
+                    expect(shows("Source") && shows("Binding A 1") && shows("Binding B 1"), "bound split initial")
+                    for n in [3, 5, 1] {
+                        relay.wrappedValue = n
+                        settle()
+                        check(framed ? "binding" : "unframed binding", String(n),
+                              shows("Binding A \(n)") && shows("Binding B \(n)"))
+                    }
+                }
+                for wrapped in [false, true] {
+                    counts[-4] = nil
+                    if wrapped { show(WrappedPair()) }
+                    else { show(VStack { NestedPair().frame(width: 114) }) }
+                    expect(shows("Left 1") && shows("Right 1") && shows("Outer second"), "nested initial")
+                    for n in [3, 5, 1] {
+                        counts[-4]?.wrappedValue = n
+                        settle()
+                        check(wrapped ? "parent" : "nested", String(n),
+                               shows("Left \(n)") && shows("Right \(n)") && shows("Outer second"))
+                    }
+                }
+                if #available(macOS 14.0, iOS 17.0, *) {
+                    let m = ReuseModel()
+                    show(VStack { ObservedPair(model: m).frame(width: 105) })
+                    expect(shows("A a") && shows("B a"), "observable initial")
+                    for s in ["b", "c", "a"] {
+                        m.label = s
+                        settle()
+                        check("observable", s, shows("A \(s)") && shows("B \(s)"))
+                    }
+                    show(Text("Independent"))
+                    m.label = "detached"
+                    if partial && reuse { expect(!runtime.wantsFrame, "removed split reader has no active site") }
+                    settle()
+                    expect(shows("Independent") && !shows("A detached"), "the reader stays removed")
+                }
+            }
+        }
+    }
+
     // What an app's own modifier is around is last frame's, though the
     // modifier itself holds a closure and is built again.
     struct Marked: ViewModifier {

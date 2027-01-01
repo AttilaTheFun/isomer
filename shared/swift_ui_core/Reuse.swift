@@ -629,13 +629,15 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     _ = runtime.popFrameEffects()
     // Read by a view that is several rows: the view around it reads it.
     let reads = runtime.stateReadStack.removeLast()
+    let path = runtime.compositePathStack.removeLast()
     if runtime.stateReadStack.isEmpty {
-        runtime.keysReadOutsideBuild.formUnion(reads)
+        // Without an enclosing build, record the reader itself. A binding
+        // can belong to a sibling whose rebuild would miss this view.
+        runtime.noteStateReads(path: path, reads)
     } else {
         runtime.stateReadStack[runtime.stateReadStack.count - 1] += reads
     }
     // Its volatile builds are the view's around it.
-    let path = runtime.compositePathStack.removeLast()
     runtime.severalViewPaths.insert(path)
     // (A site of when it was one view says that the view is gone.)
     runtime.rebuildSites[path] = nil
