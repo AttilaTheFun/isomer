@@ -2049,19 +2049,23 @@ private fun takesHeight(c: UNode): Boolean {
 
 /** The size a picture takes: `width` by `height` is its own, infinite
  *  limits are no offer (the shared layout's `pictureSize`). Larger than its
- *  limits, it is centred over them. */
+ *  limits, it is centred over them. Neither side is longer than Compose can
+ *  lay out (it throws at 2^24 pixels, and its constraints end at 2^18): a very
+ *  narrow picture that fills a wide place would be. */
 private class PicturePolicy(val width: Float, val height: Float, val scaling: PictureScaling) : MeasurePolicy {
+    private fun sized(width: Float, height: Float) = androidx.compose.ui.unit.IntSize(
+        width.roundToInt().coerceIn(0, 262_142), height.roundToInt().coerceIn(0, 262_142))
     private fun size(maxWidth: Int, maxHeight: Int): androidx.compose.ui.unit.IntSize {
         val w = maxWidth.takeIf { it != Constraints.Infinity }?.toFloat()
         val h = maxHeight.takeIf { it != Constraints.Infinity }?.toFloat()
-        if (scaling == PictureScaling.OWN) return androidx.compose.ui.unit.IntSize(width.roundToInt(), height.roundToInt())
-        if (scaling == PictureScaling.STRETCH) return androidx.compose.ui.unit.IntSize((w ?: width).roundToInt(), (h ?: height).roundToInt())
+        if (scaling == PictureScaling.OWN) return sized(width, height)
+        if (scaling == PictureScaling.STRETCH) return sized(w ?: width, h ?: height)
         val across = w?.div(width)
         val down = h?.div(height)
         val scale = if (across != null && down != null) {
             if (scaling == PictureScaling.FIT) minOf(across, down) else maxOf(across, down)
         } else across ?: down ?: 1f
-        return androidx.compose.ui.unit.IntSize((width * scale).roundToInt(), (height * scale).roundToInt())
+        return sized(width * scale, height * scale)
     }
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val size = size(constraints.maxWidth, constraints.maxHeight)

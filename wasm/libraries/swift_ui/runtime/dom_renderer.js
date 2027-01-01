@@ -5321,8 +5321,10 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const freeW = widthIsFree && n.width == null, freeH = heightIsFree && n.height == null;
         // The picture, with how large a browser is to think it. (`src` with a
         // density beside it would be a second choice of one size.)
+        // (A comma at an address's end would end it there: with an empty
+        // fragment after it, it doesn't.)
         const give = (size) => {
-          props.srcSet = `${src.replace(/\s/g, encodeURIComponent)} ${size}`;
+          props.srcSet = `${src.replace(/\s/g, encodeURIComponent).replace(/,$/, ",#")} ${size}`;
           if (size !== "1w" || src.startsWith("data:")) delete props.src;
         };
         if (n.width == null && n.height == null && scaling !== "own") {

@@ -3828,12 +3828,19 @@ struct PictureScaling {
     let perPoint: CGFloat
 
     func scaled(_ image: TreePlatformImage) -> TreePlatformImage {
-        guard perPoint != 1, perPoint > 0 else { return image }
+        guard perPoint > 0 else { return image }
         #if canImport(UIKit)
+        guard perPoint != 1 else { return image }
         return image.cgImage.map { UIImage(cgImage: $0, scale: perPoint, orientation: image.imageOrientation) } ?? image
         #else
-        let copy = image.copy() as? NSImage ?? image
-        copy.size = NSSize(width: image.size.width / perPoint, height: image.size.height / perPoint)
+        // Its pixels, whatever dots an inch its file names, as SwiftUI's
+        // `AsyncImage` counts on a Mac (`NSImage.size` follows the dots: a
+        // file at 144 is half as large). A vector picture has no pixels.
+        let bitmap = image.representations.max { $0.pixelsWide < $1.pixelsWide }
+        let pixels = bitmap.flatMap { $0.pixelsWide > 0 ? NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) : nil } ?? image.size
+        let size = NSSize(width: pixels.width / perPoint, height: pixels.height / perPoint)
+        guard size != image.size, let copy = image.copy() as? NSImage else { return image }
+        copy.size = size
         return copy
         #endif
     }

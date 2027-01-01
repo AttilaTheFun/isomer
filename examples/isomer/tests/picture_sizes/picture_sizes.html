@@ -26,6 +26,7 @@ const field = (bytes) => [10, ...varint(bytes.length), ...bytes];
 const cells = [];
 for (const line of (await (await fetch("picture_pages.txt")).text()).trim().split("\n")) {
   const [place, mode, size, width, height, wanted, tree] = line.split("|");
+  if (size === "thin") continue; // Android's.
   const box = Object.assign(document.createElement("div"), { className: "place" });
   box.style.cssText = `width:${width}px;height:${height}px`;
   const cell = Object.assign(document.createElement("div"), { className: "cell" });

@@ -859,3 +859,12 @@ own changes, and this page gathers them.
 - **The `scale:` of `Image(_:scale:label:)`, `Image(decorative:scale:)` and
   `AsyncImage(url:scale:)` counts:** it was ignored. A picture with three
   pixels to a point is a third as large.
+- **What is wider than a vertical scroll view lies over both its edges alike,**
+  as in SwiftUI, and what is higher than a horizontal one the same. It began at
+  the leading edge (or the top). Give it a `.frame(maxWidth: .infinity)` of its
+  own, or scroll both ways, if all of it is to be seen.
+- **A view with an `.aspectRatio` no longer asks for the height that is left,**
+  on the web and Android: its width decides it. And `.fixedSize()` no longer
+  grows on its axis. A background behind one may be lower than it was.
+- **`.fixedSize()` counts on Linux and Windows,** where it was ignored in an
+  app drawn by its host: text that was wrapped there can be one line.

@@ -55,7 +55,7 @@ internal class PictureCase(line: String) {
 }
 
 internal fun pictureCases(context: Context): List<PictureCase> {
-    for ((name, width, height) in listOf(Triple("small", 40, 20), Triple("big", 400, 200), Triple("other", 40, 20))) {
+    for ((name, width, height) in listOf(Triple("small", 40, 20), Triple("big", 400, 200), Triple("other", 40, 20), Triple("thin", 1, 10000))) {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawRect(0f, 0f, width / 2f, height.toFloat(), Paint().apply { color = Color.RED })
@@ -81,7 +81,7 @@ internal fun PicturePlace(case: PictureCase, events: IsoEvents, corner: (Offset)
  *  without counting there. */
 private val elsewhere = setOf("vstack own big", "padding own big", "two own big", "two fill small", "two fill big")
 
-internal fun picturesAreIn() = listOf("small", "big", "other").all { HostServices.bitmapFor(it) != null }
+internal fun picturesAreIn() = listOf("small", "big", "other", "thin").all { HostServices.bitmapFor(it) != null }
 
 /** What is wrong with where the picture is, null for nothing. */
 internal fun pictureFault(case: PictureCase, window: View, corner: Offset, density: Float): String? {
@@ -90,10 +90,12 @@ internal fun pictureFault(case: PictureCase, window: View, corner: Offset, densi
     val root = compose(window)?.semanticsOwner?.unmergedRootSemanticsNode ?: return "${case.name}: no views"
     fun find(node: SemanticsNode): SemanticsNode? {
         val said = node.config.getOrNull(SemanticsProperties.ContentDescription)
-        if (said == listOf("small") || said == listOf("big")) return node
+        if (said == listOf("small") || said == listOf("big") || said == listOf("thin")) return node
         return node.children.firstNotNullOfOrNull(::find)
     }
     val node = find(root) ?: return "${case.name}: no picture"
+    // Longer than Compose lays anything out: it only has to show.
+    if (case.name.endsWith("thin")) return if (node.layoutInfo.coordinates.size.height > 0) null else "${case.name}: nothing of it"
     val info = node.layoutInfo.coordinates
     val at = info.positionInWindow() - corner
     var found = listOf(at.x, at.y, info.size.width.toFloat(), info.size.height.toFloat()).map { it / density.toDouble() }

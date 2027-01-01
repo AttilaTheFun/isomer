@@ -222,8 +222,6 @@ extension View {
         alignment: Alignment = .center
     ) -> some View {
         _ModifiedView(child: self, descend: "frame", pure: true) { inner, _ in
-            if width != nil || height != nil {
-            }
             // An app's shape framed to a size: its path is asked in it.
             if let width, let height, case .shape(.path, _, _) = inner.kind {
                 inner.pathSize = CGSize(width: width, height: height)

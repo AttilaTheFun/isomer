@@ -674,9 +674,9 @@ private func placeUnremembered(_ node: RenderNode, in frame: CGRect, ctx: Layout
             path: node.identityPath ?? "", viewport: axis == .vertical ? frame.height : frame.width
         )
         // Wider than it (or taller, where it scrolls sideways): over both its
-        // edges alike, as SwiftUI's lies. (Not by the point or two that wrapped
-        // text is measured wider than what it was offered.)
-        func beyond(_ length: CGFloat, _ room: CGFloat) -> CGFloat { length - room > 2 ? (room - length) / 2 : 0 }
+        // edges alike, as SwiftUI's lies. (Not by less than a point: wrapped
+        // text is measured up to that much wider than what it was offered.)
+        func beyond(_ length: CGFloat, _ room: CGFloat) -> CGFloat { length - room >= 1 ? (room - length) / 2 : 0 }
         let origin = axis == .vertical
             ? CGPoint(x: frame.minX + beyond(contentSize.width, frame.width), y: frame.minY - offset + over)
             : CGPoint(x: frame.minX - offset + over, y: frame.minY + beyond(contentSize.height, frame.height))
