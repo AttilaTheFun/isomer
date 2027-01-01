@@ -30,7 +30,7 @@ struct ReleasePlanTests {
         if let folder { process.currentDirectoryURL = URL(fileURLWithPath: folder) }
         process.standardOutput = pipe
         process.standardError = pipe
-        try process.run()
+        try start(process)
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         return (process.terminationStatus, output)

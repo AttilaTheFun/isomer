@@ -2,6 +2,15 @@ import Foundation
 import Lanes
 import Testing
 
+private let starting = NSLock()
+
+/// Starts a process, one at a time: one started while another is being started
+/// inherits what Foundation sees that other one's end by, and `waitUntilExit`
+/// then waits for both.
+func start(_ process: Process) throws {
+    try starting.withLock { try process.run() }
+}
+
 /// The tool run as a job runs it, on small plans.
 struct LanesTests {
     let folder: URL
@@ -26,7 +35,7 @@ struct LanesTests {
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.standardOutput = try FileHandle(forWritingTo: output)
         process.standardError = process.standardOutput
-        try process.run()
+        try start(process)
         process.waitUntilExit()
         return (process.terminationStatus, try String(contentsOf: output, encoding: .utf8))
     }
@@ -91,8 +100,9 @@ struct LanesTests {
         let stranger = Process()
         stranger.executableURL = URL(fileURLWithPath: "/bin/sleep")
         stranger.arguments = ["600"]
-        try stranger.run()
-        defer { stranger.terminate() }
+        try start(stranger)
+        // Not terminate(): a test's thread has its signals blocked, and so has what it starts.
+        defer { kill(stranger.processIdentifier, SIGKILL) }
         // A server left behind in a session of its own by a step that passed,
         // and one that doesn't end when it is told to.
         let (status, output) = try run([
