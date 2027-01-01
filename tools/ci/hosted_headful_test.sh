@@ -36,8 +36,6 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-# CI's mirrors: GitHub's at Bazel's mirror, Maven Central's at Google's.
-cp "$ROOT/tools/ci/downloader.cfg" "$work/downloader.cfg"
 package=//isomer/headless/storybook_headless_application
 failures=0
 # The iPhone's and the Mac's tests as CI's container built them, a Mac
@@ -163,11 +161,11 @@ XCTESTRUN
 run() {
     local target="$1" out="$2"
     shift 2
-    # Downloads retried: a GitHub release's 504 once failed a whole job.
-    # The repository cache the job keeps in GitHub's cache (build.yml), and
-    # GitHub's downloads tried at Bazel's mirror after GitHub.
+    # Where its downloads come from is the job's to say (.bazelrc.user:
+    # .github/actions/nimbus_bazel). A downloader config named here took the
+    # place of that one, which alone knows where Apple's SDK is: a checkout
+    # that hadn't fetched it yet could not build.
     (cd "$ROOT/examples" && bazel test --nocache_test_results --test_output=errors --experimental_repository_downloader_retries=5 \
-        --repository_cache="$HOME/.cache/isomer-bazel-repository" --downloader_config="$work/downloader.cfg" \
         "$@" "$package:$target") || failures=$((failures + 1))
     local logs
     logs="$(cd "$ROOT/examples" && bazel info bazel-testlogs 2> /dev/null)/headless/storybook_headless_application/$target"
