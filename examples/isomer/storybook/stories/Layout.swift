@@ -121,7 +121,8 @@ struct DividersStory: View {
             Divider().padding(.leading, 24)
             HStack(spacing: 0) {
                 Color.orange.opacity(0.3).frame(width: 44)
-                Divider()
+                Divider().overlay(.orange)
+                Divider().background(.orange).padding(8)
                 Text("Beside it").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(height: 60)

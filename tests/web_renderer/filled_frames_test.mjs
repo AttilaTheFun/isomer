@@ -49,6 +49,24 @@ for (const [name, [tree, expected]] of Object.entries(cases)) {
   check(name, found && [found.style.flexBasis, String(found.style.flexGrow)], [expected, "1"]);
 }
 
+// A colour behind or over a view is as large as the view, however thin
+// (`Divider().overlay(.red)`); by itself it has a size of its own.
+{
+  const colour = (params = {}) => ({ k: "shape", shape: "rect", growW: true, growH: true, fill: { r: 1, g: 0, b: 0, a: 1 }, params: { a11yId: "colour", ...params } });
+  const line = { k: "divider", growH: true };
+  for (const [name, tree, expected] of [
+    ["over a line", row({ k: "box", growH: true, ch: [line, colour({ layer: "overlay" })] }), [undefined, undefined]],
+    ["behind a line", row({ k: "box", growH: true, ch: [line, colour({ layer: "background" })] }), [undefined, undefined]],
+    ["by itself", row(box(colour())), [10, 10]],
+  ]) {
+    const container = body.appendChild(new FakeNode("div"));
+    createDOMTreeRenderer({ container, sendEvent: () => {} }).render(tree);
+    await committed();
+    const found = container.all().find((element) => element.attributes["data-testid"] === "colour");
+    check(`a colour ${name}`, found && [found.style.minWidth, found.style.minHeight].map((least) => parseFloat(least) || undefined), expected);
+  }
+}
+
 // A vertical scroll goes only up and down.
 {
   const container = body.appendChild(new FakeNode("div"));

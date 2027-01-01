@@ -55,6 +55,23 @@ func checkDividers(_ mock: MockRenderer) {
     }.frame(height: 60)) == ["down", "down", "across"], "in a row, and in a column in it")
     expect(draw() == ["1x60", "1x44", "40x1"], "as tall as it: \(drawn)")
 
+    // Coloured by a layer behind it or over it, or by both.
+    expect(show(HStack(spacing: 0) {
+        Divider().background(Color.red)
+        Divider().overlay(Color.red)
+        Divider().overlay(.red.opacity(0.5), in: Capsule())
+        Divider().overlay(.red)
+        Divider().background(Color.red).overlay { Color.blue }.padding(.vertical, 8)
+        Divider().frame(height: 20)
+        Divider().frame(width: 1)
+    }.frame(height: 60)) == ["down", "down", "down", "down", "down", "down", "down"], "with its modifiers")
+    expect(draw().filter { !$0.hasPrefix("1x") }.isEmpty && Set(drawn) == ["1x60", "1x44", "1x20"], "all upright: \(drawn)")
+    // The lazy stacks, in a scroll or not.
+    expect(show(LazyHStack(spacing: 0) { Text("A"); Divider() }.frame(height: 60)) == ["down"], "in a lazy row")
+    expect(show(ScrollView(.horizontal) { LazyHStack { Text("A"); Divider() } }.frame(height: 60)) == ["down"], "in one that scrolls")
+    expect(show(ScrollView { LazyVStack { Text("A"); Divider() } }) == ["across"], "in a lazy column")
+    expect(show(ZStack { Text("A"); Divider() }) == ["across"] && show(Divider()) == ["across"], "in no stack of a direction")
+
     // A row is as tall as it may be with a line in it, and as its other
     // views where nothing bounds it.
     _ = show(HStack { Text("A"); Divider() })
