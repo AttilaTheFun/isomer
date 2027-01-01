@@ -13,6 +13,8 @@ import Foundation
 import SwiftUI  // IsomerCore, aliased (BUILD.bazel)
 import IsomerSwiftUI
 import Combine
+import IsomerWire
+import SwiftProtobuf
 
 private enum Mode: String, CaseIterable { case plain, fit, fill, own }
 
@@ -239,6 +241,8 @@ func checkPictureSizes(_ mock: MockRenderer, writing file: String? = nil) {
         return
     }
 
+    checkCircleClips(mock)
+
     for (axis, wanted, word) in beyond {
         let views = laidOutViews(runtime.layoutTree(root: show(Beyond(axis: axis), width: 160, height: 40)).0)
         for (name, place) in [("beyond", wanted), ("word", word)] {
@@ -367,4 +371,138 @@ private func checkClipsAroundGestures(_ mock: MockRenderer) {
         expect(shadow != nil && (shadow?.radius ?? 0) == radius && said == (radius > 0 ? "shadow" : nil),
                "a shadow's radius is \(shadow?.radius ?? 0), not \(radius), of \(said ?? "itself")")
     }
+}
+
+/// The eight cases used by the web and Android checks, drawn directly
+/// and after updating one retained tree. Use the clip the host received.
+@MainActor
+private func checkCircleClips(_ mock: MockRenderer) {
+    let runtime = Runtime.shared
+    let host = StubHost()
+    var rounds: [(CGRect, CGFloat)] = []
+    var fills: [CGRect] = []
+    host.onRound = { rect, radius in
+        if radius > 0 { rounds.append((rect, CGFloat(radius))) }
+    }
+    host.onRect = { rect, color in
+        if color.red > color.green && color.red > color.blue && color.opacity > 0 { fills.append(rect) }
+    }
+
+    func draw(_ tree: RenderNode, _ name: String) -> (CGRect, CGFloat)? {
+        rounds = []
+        fills = []
+        runtime.drawTree(root: tree)
+        expect(rounds.count == 1, "\(name) received one rounded clip, got \(rounds)")
+        return rounds.first
+    }
+
+    let decoder = FlatTreeDecoder { _, _ in }
+    for test in clips where !test.name.hasPrefix("tap") {
+        runtime.installRootView { Clipped(name: test.name) }
+        runtime.start(host: host, width: 160, height: 120)
+        let tree = mock.lastTree!
+        let circle = test.name != "capsule" && test.name != "switch 2"
+        let wire = HostFrame(tree).root
+        let clips = flatNodes(wire) { param($0, "clip") == "1" }
+        expect(clips.count == 1 && clips[0].radius == 9999, "\(test.name) keeps the old host's radius")
+        expect(flatNodes(wire) { param($0, "clipShape") == "circle" }.count == (circle ? 1 : 0),
+               "\(test.name) identifies a circle only on the outer clip")
+        let inner = flatNodes(wire) { param($0, "radiusOf") == "outer" }
+        expect(inner.isEmpty != circle && inner.allSatisfy { $0.radius == 9999 && param($0, "clip") == nil },
+               "\(test.name) marks only the radius propagated to its contents")
+        let bytes = FlatTreeEncoder().encode(root: tree)
+        for (kind, view) in [("direct", tree), ("decoded", decoder.decode(bytes: bytes))] {
+            let name = test.name + " " + kind
+            guard let (rect, corner) = draw(view, name) else { continue }
+            let radius = min(min(rect.width, rect.height) / 2, corner)
+            expect(fills.count == 1, "\(name) has one red fill, got \(fills)")
+            for point in test.seen {
+                let p = CGPoint(x: CGFloat(80 + point.x), y: CGFloat(60 + point.y))
+                let dx = max(0, abs(p.x - rect.midX) - (rect.width / 2 - radius))
+                let dy = max(0, abs(p.y - rect.midY) - (rect.height / 2 - radius))
+                let red = hypot(dx, dy) <= radius && fills.contains { $0.contains(p) }
+                expect(red == point.red, "\(name) at \(point.x),\(point.y) with \(rect) over \(fills)")
+            }
+        }
+    }
+
+    // An old guest sends just the radius. An unknown string must have
+    // that same result, even on a host that understands today's hint.
+    runtime.installRootView { Clipped(name: "wide") }
+    runtime.start(host: host, width: 160, height: 120)
+    let full = FlatTreeEncoder().encode(root: mock.lastTree!)
+    func changeHints(_ node: inout Wire_Node, to value: String?) {
+        for i in node.ch.indices { changeHints(&node.ch[i], to: value) }
+        for i in node.params.indices.reversed() {
+            if ["clipShape", "radiusOf"].contains(node.params[i].key) {
+                if let value { node.params[i].value = value } else { node.params.remove(at: i) }
+            }
+        }
+    }
+    for hint in ["future", nil] {
+        do {
+            var node = try Wire_Node(serializedBytes: full)
+            changeHints(&node, to: hint)
+            let fallback = decoder.decode(bytes: try node.serializedBytes())
+            let edge = draw(fallback, "fallback")
+            expect(edge?.0 == CGRect(x: 30, y: 28, width: 100, height: 64) && edge?.1 == 9999,
+                   "a host falls back to the capsule")
+        } catch { expect(false, "round trip failed: \(error)") }
+    }
+
+    runtime.installRootView { Color.red.frame(width: 100, height: 64).cornerRadius(16) }
+    runtime.start(host: host, width: 160, height: 120)
+    let fixed = HostFrame(mock.lastTree!).root
+    expect(flatNodes(fixed) { param($0, "clipShape") != nil || param($0, "radiusOf") == "outer" }.isEmpty,
+           "a plain radius sends no circle hints")
+    let fixedClip = draw(mock.lastTree!, "ordinary radius")
+    expect(fixedClip?.0.width == 100 && fixedClip?.1 == 16, "ordinary corners keep their radius")
+
+    var shadows: [(CGRect, Double)] = []
+    host.onCast = { shadows.append(($0, $1)) }
+    for name in ["wide", "capsule"] {
+        runtime.installRootView { Clipped(name: name).shadow(radius: 3) }
+        runtime.start(host: host, width: 160, height: 120)
+        let source = mock.lastTree!
+        let bytes = FlatTreeEncoder().encode(root: source)
+        for view in [source, decoder.decode(bytes: bytes)] {
+            shadows = []
+            _ = draw(view, "shadow of " + name)
+            let x = name == "wide" ? 48 : 30
+            let silhouette = CGRect(x: x, y: 28, width: 160 - 2 * x, height: 64)
+            expect(shadows.count == 1 && shadows[0].0 == silhouette && shadows[0].1 == 32,
+                   "the \(name) shadow follows the clip, got \(shadows)")
+        }
+    }
+    host.onCast = nil
+
+    struct Swap: View {
+        @State var round = true
+        var body: some View {
+            VStack {
+                Button("Switch shape") { round.toggle() }
+                Clipped(name: round ? "wide" : "capsule")
+            }
+        }
+    }
+    runtime.installRootView { Swap() }
+    runtime.start(host: host, width: 160, height: 200)
+    let encoder = FlatTreeEncoder()
+    encoder.incrementalEnabled = true
+    encoder.verifyIncremental = true
+    var retained: RenderNode?
+    for (step, circle) in [true, false, true].enumerated() {
+        if step > 0 { expect(HostFrame(mock.lastTree!).tap("Switch shape"), "switch the clip") }
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let view = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = view
+        let updated = HostFrame(view).root
+        expect(flatNodes(updated) { param($0, "clipShape") == "circle" }.count == (circle ? 1 : 0),
+               "circle tag at step \(step)")
+        expect(flatNodes(updated) { param($0, "radiusOf") == "outer" }.isEmpty != circle,
+               "propagated radii at step \(step)")
+        expect(draw(view, "retained \(step)")?.0.width == (circle ? 64 : 100),
+               "the clip changes even when the numeric radius does not")
+    }
+    expect(encoder.incrementalMismatches == 0, "all circle updates equal complete encodings")
 }

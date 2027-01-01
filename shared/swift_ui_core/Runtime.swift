@@ -3241,6 +3241,16 @@ func hostViewEntryJSON(_ spec: HostViewSpec, frame: CGRect) -> String {
 }
 
 // MARK: - Draw pass
+private extension RenderNode {
+    /// A circle is the largest disc that fits. The radius by itself only
+    /// describes the capsule that fills this rectangle.
+    var circleClipFrame: CGRect? {
+        guard clipsContent, hostHints.contains(where: { $0 == ("clipShape", "circle") }) else { return nil }
+        let d = min(frame.width, frame.height)
+        return CGRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d)
+    }
+}
+
 
 func draw(_ node: RenderNode, pass: RenderPass) {
     if node.hitTestingDisabled {
@@ -3361,13 +3371,14 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             host.pushTransform(m.a, m.b, m.c, m.d, m.e, m.f)
         }
         if let shadow = node.shadow {
+            let silhouette = node.children.first?.circleClipFrame ?? node.frame
             host.drawShadow(
-                node.frame,
+                silhouette,
                 // Clamp the fully-rounded sentinel (circle/capsule
                 // silhouettes) to the resolved size.
                 cornerRadius: min(
                     node.cornerRadius,
-                    min(node.frame.width, node.frame.height) / 2),
+                    min(silhouette.width, silhouette.height) / 2),
                 color: shadow.color.opacity(node.opacity),
                 radius: shadow.radius,
                 x: shadow.x,
@@ -3378,11 +3389,13 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         let savedMargins = pass.margins
         if node.clipsContent { pass.margins = nil }
         defer { pass.margins = savedMargins }
+        let radius = node.cornerRadius > 0 && node.hostHints.contains(where: { $0 == ("radiusOf", "outer") })
+            ? 0 : node.cornerRadius
         if let segment = node.composeSegment {
             segment.draw(node, pass: pass)
         } else if !ComposeButton.drawBackground(node, host: host) {
             for background in node.background {
-                drawDecoration(background, radius: node.cornerRadius, pass: pass)
+                drawDecoration(background, radius: radius, pass: pass)
             }
         }
         if node.tapAction != nil || node.blocksBackgroundTaps {
@@ -3410,9 +3423,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         // Only an explicit clip cuts the content. A rounded fill
         // or shadow alone must leave its foreground untouched.
         let clipped = node.clipsContent
-        if clipped { host.pushClip(node.frame, cornerRadius: node.cornerRadius) }
+        let edge = clipped ? (node.circleClipFrame ?? node.frame) : node.frame
+        if clipped { host.pushClip(edge, cornerRadius: node.cornerRadius) }
         let outerRounded = pass.roundedClip
-        if clipped, node.cornerRadius > 0 { pass.roundedClip = node.frame }
+        if clipped, node.cornerRadius > 0 { pass.roundedClip = edge }
         defer { pass.roundedClip = outerRounded }
         let masked = node.mask.first?.frame
         if let masked { host.pushClip(masked, cornerRadius: Double(node.mask.first?.cornerRadius ?? 0)) }
@@ -3422,7 +3436,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
         }
         if node.composeSegment != nil { pass.controlLabel = nil }
         for overlay in node.overlay {
-            drawDecoration(overlay, radius: node.cornerRadius, pass: pass)
+            drawDecoration(overlay, radius: radius, pass: pass)
         }
         if masked != nil { host.popClip() }
         if clipped { host.popClip() }
