@@ -1,0 +1,20 @@
+load("@rules_swift//swift:swift_binary.bzl", "swift_binary")
+
+# What a change costs, in instructions, over the Storybook's stories: opening
+# each, drawing it again, and pressing its controls. On Linux with valgrind
+# (StoryCost.swift says how):
+#   bazel run //tools/testing/story_cost -- <old app> <new app> --stories examples/isomer/storybook/stories
+# An app is examples' //isomer/headless/storybook_headless_application, built
+# with -c opt --@isomer//headless.
+swift_binary(
+    name = "story_cost",
+    package_name = "isomer",
+    srcs = [
+        "HeadlessStorybook.swift",
+        "StoryCost.swift",
+    ],
+    module_name = "StoryCost",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = ["@swift_argument_parser//:ArgumentParser"],
+)
