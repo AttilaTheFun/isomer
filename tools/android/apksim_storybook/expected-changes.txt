@@ -3,24 +3,5 @@
 # "Changing pictures on purpose"). It counts only for the pull request that
 # changes this file, so replace what an earlier one left.
 
-# A row of frames wider than the page is whole, and goes over both of its
-# edges, as on the iPhone.
-changed shapes.basic
-
-# The group is 32 points high, as its source says: it was squeezed to 31.
-changed controls.controlgroup
-
-# A graphical date picker's weeks are a seventh of its width, 47.5 points, as
-# on the iPhone: the story's stage centres the month, so it stands lower.
-changed controls.datestyle
-
-# A picture's circle was cut twice along its edge, and is cut once.
-changed images.assets
-
-# Symbols in a row stand on the line of their text.
-changed images.symbols
-
-# The box's rounded edge, 130 pixels by at most 6 steps of 255: its clip is
-# drawn twice, once more to keep the ripple out of the corners, which are now
-# there to tap as in SwiftUI.
-changed gestures.tap
+# Nine pictures of 16 MB, more than a renderer that draws keeps.
+new images.large

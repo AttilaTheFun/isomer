@@ -78,6 +78,20 @@ alias(
     visibility = ["//visibility:public"],
 )
 
+# ImageIO for the current platform: Isomer's part of it off Apple's (Android
+# and the web have it without naming it, `implicit_frameworks` above).
+alias(
+    name = "image_io",
+    actual = select({
+        "@platforms//os:wasi": "//wasm/libraries/swift_ui:image_io",
+        "@platforms//os:linux": "//linux/libraries/image_io",
+        "@platforms//os:windows": "//windows/libraries/image_io",
+        "@platforms//os:android": "//android/libraries/swift_ui:image_io",
+        "//conditions:default": ":system_framework",
+    }),
+    visibility = ["//visibility:public"],
+)
+
 # The IsomerMapKit module for the current platform: Isomer's map view (`Map`,
 # `MapCamera` and its overlays: SwiftMap's OpenStreetMap), on Apple platforms
 # too. Not in the Isomer module, which doesn't re-export it, nor in the SDK

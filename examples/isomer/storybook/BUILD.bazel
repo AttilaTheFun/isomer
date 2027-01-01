@@ -51,6 +51,7 @@ swift_library(
     deps = [
         "//isomer/shared/platform_services",
         "@isomer//:foundation",
+        "@isomer//:image_io",
         "@isomer//:isomer",
         "@isomer//:isomer_map_kit",
         "@isomer//:swift_ui",
