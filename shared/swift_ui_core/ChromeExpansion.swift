@@ -159,6 +159,7 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         var index = 0
         while let label = spec.params["label\(index)"] {
             items.append(WindowsTabItem(label: label, icon: spec.params["icon\(index)"] ?? "",
+                                        symbol: spec.params["symbol\(index)"] ?? "",
                                         badge: spec.params["badge\(index)"] ?? ""))
             index += 1
         }
@@ -173,6 +174,12 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             get: { value },
             set: { onChange?($0) }
         ))
+    case "picker" where spec.params["style"] == "inline" && spec.params["formRow"] == "1":
+        return DrawnInlinePicker(
+            title: spec.params["labelsHidden"] == "1" ? "" : spec.params["title"] ?? "",
+            options: spec.options, selectedIndex: Int(value) ?? 0, tint: child.tint,
+            onSelect: { onChange?(String($0)) }
+        ).disabled(spec.params["disabled"] == "1")
     case "picker":
         let selected = Int(value) ?? 0
         let label = spec.options.indices.contains(selected)
@@ -206,6 +213,11 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
             selectedIndex: nil,
             onSelect: { onChange?(String($0 + 1)) }
         )
+    case "datepicker" where !child.children.isEmpty:
+        // A month in place: drawn by what is in it, whose own chrome is
+        // expanded before it takes the picker's place.
+        expandDrawnChrome(child)
+        return child.children.first.map(BuiltNode.init(node:))
     case "datepicker":
         return DrawnDatePicker(spec: spec).disabled(spec.params["disabled"] == "1")
     case "webview" where Runtime.shared.host?.embedsWebViews == true:

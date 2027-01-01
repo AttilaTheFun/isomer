@@ -461,6 +461,7 @@ extension Runtime {
         listsWithRepeatedRows = []
         listVisibleAnchor = [:]
         multiRowViewPaths = []
+        severalViewPaths = []
         outlineRowPaths = []
         listCells = [:]
         listCellsTouched = []
@@ -498,8 +499,8 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
           entry.navigationLevel == ctx.navigationLevel,
           entry.navigation == ctx.navigation.map(ObjectIdentifier.init),
           !runtime.hasDirtyState(under: path),
+          runtime.sameEnvironment(entry.env, ctx.env),
           reuseEqual(entry.view, view),
-          entry.env._sameForReuse(ctx.env),
           entry.context == runtime.reuseContext(),
           entry.styles.matches(runtime),
           entry.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys)
@@ -518,6 +519,27 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
     runtime.replayFrameEffects(entry.effects)
     runtime.reusedSubtrees &+= 1
     return entry.node
+}
+
+/// Two environments compared in the frame being built, and the answer.
+struct _ComparedEnvironments {
+    let before: EnvironmentValues
+    let now: EnvironmentValues
+    let same: Bool
+}
+
+extension Runtime {
+    /// `_sameForReuse`, asked once for views beside each other: a list's rows
+    /// have one environment, last frame's and this one's, and comparing it
+    /// costs more than comparing a row. (Kept, neither is changed in place.)
+    func sameEnvironment(_ before: EnvironmentValues, _ now: EnvironmentValues) -> Bool {
+        if before._storage === now._storage { return true }
+        if let last = comparedEnvironments, last.before._storage === before._storage, last.now._storage === now._storage { return last.same }
+        environmentsCompared &+= 1
+        let same = before._sameForReuse(now)
+        if buildingFrame { comparedEnvironments = _ComparedEnvironments(before: before, now: now, same: same) }
+        return same
+    }
 }
 
 /// A composite view's build in progress (its body is evaluated by the
@@ -565,6 +587,7 @@ func finishCompositeBuild(_ build: _CompositeBuild, view: any View, ctx: BuildCo
     let effects = runtime.popFrameEffects()
     runtime.noteStateReads(path: ctx.path, runtime.stateReadStack.removeLast())
     runtime.compositePathStack.removeLast()
+    if !runtime.severalViewPaths.isEmpty { runtime.severalViewPaths.remove(ctx.path) }
     if let stacks = build.stacks, ctx.path != "root" {
         // Its node is also the one an inner view's build ended with: that
         // view is built with this one (InPlace.swift).
@@ -613,6 +636,9 @@ func abandonCompositeBuild(_ build: _CompositeBuild) {
     }
     // Its volatile builds are the view's around it.
     let path = runtime.compositePathStack.removeLast()
+    runtime.severalViewPaths.insert(path)
+    // (A site of when it was one view says that the view is gone.)
+    runtime.rebuildSites[path] = nil
     if runtime.volatileOwnersBuilding.remove(path) != nil {
         runtime.volatileOwnersBuilding.insert(runtime.compositePathStack.last ?? "root")
     }

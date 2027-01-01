@@ -68,13 +68,19 @@ final class NavigationState {
         return true
     }
 
+    typealias Destinations = [ObjectIdentifier: (AnyHashable) -> any View]
+
     struct Entry {
         let makeView: () -> any View
+        var destinations: Destinations = [:]
         var title: String?
         var subtitle: String?
         /// The value this screen shows (value-based navigation:
         /// `NavigationLink(value:)`, a bound path), nil for a destination's.
         var value: AnyHashable? = nil
+        /// A link above the value path supplied this screen. A new path
+        /// binding cannot inherit a builder belonging to the old link.
+        var insertedBelowLink = false
         /// `navigationDestination(isPresented:)` / `(item:)`: the modifier
         /// that pushed this screen (its tree path), the item it shows, and
         /// what Back does to its binding (sets it false, or nil).
@@ -92,10 +98,18 @@ final class NavigationState {
             return serials
         }
 
+        /// A direct link stays on top when a value is inserted under it.
+        var isInlineLink: Bool { value == nil && presenter == nil }
+
         /// What identifies this screen at its place in the path: its value,
         /// the modifier that presented it and its item, or its own number.
         var levelKey: String {
-            if let value { return "v\(value.hashValue)" }
+            if let value {
+                var hasher = Hasher()
+                hasher.combine(ObjectIdentifier(type(of: value.base)))
+                hasher.combine(value)
+                return "v\(hasher.finalize())"
+            }
             if let presenter { return "p\(presenter)|\(presentedItem.map { "\($0.hashValue)" } ?? "")" }
             return "e\(serial)"
         }
@@ -107,8 +121,20 @@ final class NavigationState {
     /// last one's.
     var levelKeys: [String] {
         var keys = ["root"]
-        for entry in stack { keys.append(keys[keys.count - 1] + "/" + entry.levelKey) }
+        for entry in stack {
+            keys.append(keys[keys.count - 1] + "/" + entry.levelKey)
+        }
         return keys
+    }
+
+    /// An inline screen can move up a level when a value goes under it.
+    /// Like the system stack it starts fresh at its new depth. The link
+    /// number also keeps its old slot distinct from the inserted value.
+    func levelPlace(_ index: Int) -> String {
+        if index > 0, stack[index - 1].isInlineLink {
+            return "level\(index)Link\(stack[index - 1].serial)"
+        }
+        return "level\(index)"
     }
 
     var stack: [Entry] = []
@@ -117,11 +143,31 @@ final class NavigationState {
     /// writes it, and its `set` skips a write that would leave it as it is
     /// (an app's setter sees only real changes); a build, a resize or a
     /// focus change never writes it.
-    var path: (get: () -> [AnyHashable], set: ([AnyHashable]) -> Void)?
-    /// `navigationDestination(for:)`: how a value of each type is shown,
-    /// registered as the views that declare them build (and kept: the screen
-    /// that declared one is not built while a screen above it shows).
-    var destinations: [ObjectIdentifier: (AnyHashable) -> any View] = [:]
+    typealias BoundPath = (source: AnyHashable?, get: () -> [AnyHashable], set: ([AnyHashable]) -> Void)
+    var path: BoundPath?
+    private enum PathSource {
+        case projected(AnyHashable)
+        case custom(Set<String>)
+
+        func continues(_ previous: PathSource?) -> Bool {
+            switch (previous, self) {
+            case let (.projected(old), .projected(new)):
+                return old == new
+            case let (.custom(old), .custom(new)):
+                // A condition can add or remove reads (path vs path + suffix).
+                // A swap replaces a key, even if the flag itself is common.
+                if old.isEmpty || new.isEmpty { return old == new }
+                return old.isSubset(of: new) || new.isSubset(of: old)
+            default:
+                return false
+            }
+        }
+    }
+    private var pathSource: PathSource?
+    private var pendingLink: (serial: Int, values: [AnyHashable])?
+    /// Each screen owns its destination builders. Popping a screen removes
+    /// them with it, even if the next route ends in the same value.
+    var rootDestinations: Destinations = [:]
     /// `navigationDestination(isPresented:)` / `(item:)`, by the modifier's
     /// tree path: what the screen it pushed shows (the latest build's
     /// closure), and whether its binding still asks for the screen, read as
@@ -134,11 +180,8 @@ final class NavigationState {
     /// `ToolbarItem(placement: .bottomBar)` contents declared by the visible
     /// screen; rendered as a bar under the content. Reset every build.
     var bottomBarItems: [any View] = []
-    /// A trailing navigation-bar button declared by the visible screen's
-    /// `.toolbar { … }`. Recomputed every build (reset before the content runs).
-    var trailingTitle: String?
-    var trailingAction: (() -> Void)?
-    /// Multi-item toolbar (`ToolbarItem(placement:)`): leading (.navigation /
+    /// The visible screen's toolbar items, made again every build (reset
+    /// before its content runs): leading (.navigation /
     /// .topBarLeading) and trailing (.primaryAction / .topBarTrailing)
     /// bar buttons, in declaration order. Recomputed every build.
     var leadingItems: [_BarItem] = []
@@ -211,39 +254,91 @@ final class NavigationState {
     func push(value: AnyHashable) {
         if let path {
             let before = path.get()
-            path.set(before + [value])
-            if path.get() == before { return }
-        } else {
+            let request = before + [value]
+            let source = stack.last?.serial
+            path.set(request)
+            let result = path.get()
+            if result.elementsEqual(before, by: sameRoute) { return }
+            pendingLink = nil
+            if let source, stack.last?.serial == source, stack.last?.value == nil,
+               result.elementsEqual(request, by: sameRoute) {
+                pendingLink = (source, request)
+            }
+        } else if !insertBelowLinks(value, at: stack.firstIndex { $0.value == nil } ?? stack.count) {
             stack.append(entry(for: value))
         }
         if let key { Runtime.shared.stateDidChange(key: key) }
         Runtime.shared.requestFrame()
     }
 
-    /// The screen for a value: what the destination for its type makes.
-    func entry(for value: AnyHashable) -> Entry {
-        Entry(makeView: { [weak self] in self?.destination(for: value) ?? EmptyView() }, title: nil, value: value)
+    /// Following a value link from an inline screen grows the value path
+    /// underneath it. Back reveals the value. The link may itself declare
+    /// the destination, which must still work after its screen goes away.
+    private func insertBelowLinks(_ value: AnyHashable, at index: Int) -> Bool {
+        guard index < stack.count, stack[index...].allSatisfy({ $0.isInlineLink }),
+              let make = destination(for: value, below: stack.count) else { return false }
+        let next = Entry(makeView: { make(value) }, title: nil, value: value, insertedBelowLink: true)
+        stack.insert(next, at: index)
+        return true
     }
 
-    func destination(for value: AnyHashable) -> (any View)? {
-        destinations[ObjectIdentifier(type(of: value.base))]?(value)
+    /// The screen for a value: what the destination for its type makes.
+    func entry(for value: AnyHashable) -> Entry {
+        let index = stack.count
+        return Entry(makeView: { [weak self] in
+            guard let make = self?.destination(for: value, below: index) else { return EmptyView() }
+            return make(value)
+        }, title: nil, value: value)
+    }
+
+    /// The declaration closest to the root wins. The screen itself and
+    /// any deeper screens cannot declare how to reach it.
+    func destination(for value: AnyHashable, below index: Int) -> ((AnyHashable) -> any View)? {
+        let type = ObjectIdentifier(type(of: value.base))
+        if let make = rootDestinations[type] { return make }
+        for entry in stack.prefix(index) {
+            if let make = entry.destinations[type] { return make }
+        }
+        return nil
     }
 
     /// The stack as the bound path says it: a screen per value, those still
     /// where they were kept (with their titles); a destination's screens
     /// above them stay while the path under them is the same.
-    func followPath() {
-        guard let path else { return }
+    func followPath(_ next: BoundPath?) {
+        path = next
+        let pending = pendingLink
+        pendingLink = nil
+        guard let path else { pathSource = nil; return }
+        // A custom binding has no projection identity. Use the state keys
+        // read by its getter, without calling the getter a second time.
+        // A closure has no comparable identity. The same or nested read
+        // sets (or two opaque getters) cannot prove a change of source.
+        // An unbound stack is separate from any custom binding.
+        let runtime = Runtime.shared
+        let start = runtime.stateReadStack.last?.count ?? 0
         let values = path.get()
-        var entries: [Entry] = []
-        for (index, value) in values.enumerated() {
-            entries.append(index < stack.count && stack[index].value == value ? stack[index] : entry(for: value))
+        let source: PathSource
+        if let identity = path.source {
+            source = .projected(identity)
+        } else {
+            source = .custom(runtime.stateReadStack.last.map { Set($0.dropFirst(start)) } ?? [])
         }
-        let above = stack.dropFirst(values.count)
-        if values.count <= stack.count, zip(values, stack).allSatisfy({ $0 == $1.value }), above.allSatisfy({ $0.value == nil }) {
-            entries += above
+        let sameSource = source.continues(pathSource)
+        pathSource = source
+        var common = 0
+        while common < values.count, common < stack.count, let old = stack[common].value, sameRoute(old, values[common]) {
+            if stack[common].insertedBelowLink && !sameSource { break }
+            common += 1
         }
-        stack = entries
+        if common == values.count, stack.dropFirst(common).allSatisfy({ $0.value == nil }) { return }
+        // A direct assignment, a replacement binding or a different source
+        // screen must follow the path normally, dropping the inline views.
+        if let pending, sameSource, stack.last?.serial == pending.serial, common + 1 == values.count,
+           values.elementsEqual(pending.values, by: sameRoute),
+           insertBelowLinks(values[common], at: common) { return }
+        stack.removeSubrange(common...)
+        for value in values.dropFirst(common) { stack.append(entry(for: value)) }
     }
 
     func pop() {
@@ -363,7 +458,7 @@ public struct NavigationStack<Content: View> {
     var staticTitleFallback = false
     private var splitWrapper = false
     /// `init(path:)`: the bound path, as values, read and written.
-    var path: (get: () -> [AnyHashable], set: ([AnyHashable]) -> Void)?
+    var path: NavigationState.BoundPath?
 
     public init(@ViewBuilder root: () -> Content) {
         content = root()
@@ -375,7 +470,7 @@ public struct NavigationStack<Content: View> {
     public init<Data>(path: Binding<Data>, @ViewBuilder root: () -> Content)
     where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
         content = root()
-        self.path = (get: { path.wrappedValue.map { AnyHashable($0) } },
+        self.path = (source: path._identity, get: { path.wrappedValue.map { AnyHashable($0) } },
                      set: { values in
                          // A value of another type than the path's has
                          // nowhere to go. The binding is written only when
@@ -390,10 +485,11 @@ public struct NavigationStack<Content: View> {
 
     public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) {
         content = root()
-        self.path = (get: { path.wrappedValue.elements }, set: { values in
+        self.path = (source: path._identity, get: { path.wrappedValue.elements }, set: { values in
             // Written only when the path changes (as above).
-            guard values != path.wrappedValue.elements else { return }
-            path.wrappedValue = NavigationPath(elements: values)
+            let next = NavigationPath(elements: values)
+            guard next != path.wrappedValue else { return }
+            path.wrappedValue = next
         })
     }
 
@@ -405,6 +501,12 @@ public struct NavigationStack<Content: View> {
 
     public typealias Body = Never
     public var body: Never { fatalError("primitive view") }
+}
+
+// A path dispatches on the concrete type. AnyHashable alone considers
+// Int(1) and Double(1) equal even when they select different screens.
+private func sameRoute(_ lhs: AnyHashable, _ rhs: AnyHashable) -> Bool {
+    type(of: lhs.base) == type(of: rhs.base) && lhs == rhs
 }
 
 /// A path of values of any types, for `NavigationStack(path:)`: each shown
@@ -419,6 +521,10 @@ public struct NavigationPath: Equatable {
     }
 
     init(elements: [AnyHashable]) { self.elements = elements }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.elements.elementsEqual(rhs.elements, by: sameRoute)
+    }
 
     public var count: Int { elements.count }
     public var isEmpty: Bool { elements.isEmpty }
@@ -435,8 +541,9 @@ extension NavigationStack {
     @MainActor
     func _registerDestinations(nav: NavigationState, ctx: inout BuildContext) {
         for index in nav.stack.indices {
-            guard let value = nav.stack[index].value, nav.destination(for: value) == nil else { continue }
-            var under = ctx.descend("level\(index)")
+            guard let value = nav.stack[index].value, !nav.stack[index].insertedBelowLink,
+                  nav.destination(for: value, below: index) == nil else { continue }
+            var under = ctx.descend(nav.levelPlace(index))
             under.navigation = nav
             under.navigationLevel = index
             let screen: any View = index == 0 ? content : nav.stack[index - 1].makeView()
@@ -469,9 +576,8 @@ extension NavigationStack: _PrimitiveView {
         nav.splitBack = Runtime.shared.compactSplitBack
         // Value-based navigation: the screens the path says, each built by
         // the destination for its value's type.
-        nav.path = path
         let pathReads = _bindingReadKeys.count
-        nav.followPath()
+        nav.followPath(path)
         if Renderer.hostKeepsNavigationLevels {
             nav.pathKeys = Set(_bindingReadKeys[min(pathReads, _bindingReadKeys.count)...])
         }
@@ -481,9 +587,17 @@ extension NavigationStack: _PrimitiveView {
         // pushed again starts afresh.
         if !nav.stack.isEmpty {
             let stackPath = ctx.path
-            Runtime.shared.keepState(under: nav.stack.indices.map { stackPath + "/level\($0)" })
+            Runtime.shared.keepState(under: nav.stack.indices.map { stackPath + "/" + nav.levelPlace($0) })
         }
         _registerDestinations(nav: nav, ctx: &ctx)
+        // A level may have removed a declaration while keeping the same
+        // place in the stack. It and any reused children register afresh.
+        // The screens below it retain their own registrations.
+        if nav.stack.isEmpty {
+            nav.rootDestinations.removeAll(keepingCapacity: true)
+        } else {
+            nav.stack[nav.stack.count - 1].destinations.removeAll(keepingCapacity: true)
+        }
         // Track for the system back button (innermost visible stack pops first).
         Runtime.shared.registerFrameEffect(chrome: true, container: true) { Runtime.shared.navigationStates.append(nav) }
 
@@ -519,8 +633,6 @@ extension NavigationStack: _PrimitiveView {
         // Content: top of the stack, or the root. Reset the toolbar items and
         // title mode first so they only stick if the visible screen declares
         // them.
-        nav.trailingTitle = nil
-        nav.trailingAction = nil
         nav.leadingItems = []
         nav.trailingItems = []
         nav.principalIndex = nil
@@ -532,7 +644,7 @@ extension NavigationStack: _PrimitiveView {
         nav.bottomBarVisibility = .automatic
         nav.barBackground = .automatic
         nav.resetRootTitle()
-        var sub = ctx.descend("level\(nav.stack.count)")
+        var sub = ctx.descend(nav.levelPlace(nav.stack.count))
         sub.navigation = nav
         sub.navigationLevel = nav.stack.count
         // A column may supply its own stack, replacing the split wrapper.
@@ -544,9 +656,9 @@ extension NavigationStack: _PrimitiveView {
         sub.env.opacity *= transT
         var contentNode: RenderNode
         if let top = nav.stack.last {
-            contentNode = buildNode(view: top.makeView(), ctx: &sub)
+            contentNode = buildColumn(of: top.makeView(), ctx: &sub)
         } else {
-            contentNode = buildNode(view: content, ctx: &sub)
+            contentNode = buildColumn(of: content, ctx: &sub)
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 
@@ -711,11 +823,6 @@ extension NavigationStack: _PrimitiveView {
         // on Android) positioned at the top of this stack's frame, so it works
         // per-column inside a NavigationSplitView. The back button reports
         // through the host-view event channel.
-        // Fold the legacy single-trailing `.toolbar { Button }` form into the
-        // item lists so every consumer sees ONE model.
-        if let title = nav.trailingTitle, let action = nav.trailingAction {
-            nav.trailingItems.append(_BarItem(title: title, action: action))
-        }
         if let toggle = ctx.sidebarToggle, !Runtime.shared.sidebarToggleRemoved {
             let label = toggle.show ? "Show Sidebar" : "Hide Sidebar"
             let button = _BarItem(title: label, action: toggle.action,
@@ -912,8 +1019,6 @@ extension NavigationStack {
         // What the content registers (its title, toolbar, search) starts
         // afresh, here and when a view around the stack is reused.
         Runtime.shared.registerFrameEffect {
-            nav.trailingTitle = nil
-            nav.trailingAction = nil
             nav.leadingItems = []
             nav.trailingItems = []
             nav.principalIndex = nil
@@ -926,7 +1031,7 @@ extension NavigationStack {
             nav.barBackground = .automatic
             nav.resetRootTitle()
         }
-        var sub = ctx.descend("level\(nav.stack.count)")
+        var sub = ctx.descend(nav.levelPlace(nav.stack.count))
         sub.navigation = nav
         sub.navigationLevel = nav.stack.count
         var contentNode: RenderNode
@@ -938,15 +1043,12 @@ extension NavigationStack {
         if keepsLevels {
             contentNode = _topNavigationLevel(nav: nav, sub: &sub, aboveChanged: aboveChanged)
         } else if let top = nav.stack.last {
-            contentNode = buildNode(view: top.makeView(), ctx: &sub)
+            contentNode = buildColumn(of: top.makeView(), ctx: &sub)
         } else {
-            contentNode = buildNode(view: content, ctx: &sub)
+            contentNode = buildColumn(of: content, ctx: &sub)
         }
         contentNode = _withBottomBar(contentNode, nav: nav, ctx: &sub)
 
-        if let title = nav.trailingTitle, let action = nav.trailingAction {
-            nav.trailingItems.append(_BarItem(title: title, action: action))
-        }
         var params: [String: String] = [
             "title": nav.currentTitle,
                 "subtitle": nav.currentSubtitle,
@@ -1428,7 +1530,7 @@ struct DrawnNavBar {
     /// label's colour, padding and `.offset` (`style`) tint and move it.
     @MainActor
     @ViewBuilder private func itemLabel(_ label: String, symbol: String?) -> some View {
-        if let symbol, DrawnSymbol(rawValue: symbol) != nil {
+        if let symbol, drawsSymbol(symbol) {
             Image(systemName: symbol)
         } else {
             Text(label)
@@ -2015,45 +2117,46 @@ extension NavigationLink: _PrimitiveView {
     }
 
     @MainActor
+    private func activation(in nav: NavigationState?) -> (() -> Void)? {
+        guard let nav else { return nil }
+        switch value {
+        case .some(.some(let value)):
+            return { [weak nav] in nav?.push(value: value) }
+        case .some(.none):
+            return nil
+        case .none:
+            let destination = makeDestination
+            return { [weak nav] in nav?.push(destination) }
+        }
+    }
+
+    @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var sub = ctx.descend("navlink")
-        // A link on its own is the accent's, as a button is; in a List's or
-        // a Form's row its label keeps its own colours, as SwiftUI's does
-        // (the row is the link, with a chevron).
+        let activate = activation(in: ctx.navigation)
         if !ctx.env.formRow {
-            sub.env.foregroundColor = Color.accentColor
-            sub.env.foregroundColorSet = true
+            // A standalone link takes the enclosing button style. Let the
+            // same control handle tint, the press and release, and a link
+            // without a value becoming disabled.
+            let button = Button(action: { activate?() }) { label }
+            return buildNode(view: button.disabled(activate == nil), ctx: &sub)
         }
+
+        // In a List or Form the row owns the link. Its label keeps its
+        // colours and the row adds the disclosure indicator.
         let labelNode = buildNode(view: label, ctx: &sub)
-
-        // The chevron is a row's (a List's or a Form's), as in SwiftUI; a
-        // link elsewhere is its label alone, as a button is.
-        let content: RenderNode
-        if ctx.env.formRow {
-            let chevron = RenderNode(kind: .text("›"))
-            chevron.font = .body
-            chevron.color = Color(white: 0, opacity: 0.3)
-            let row = RenderNode(kind: .stack(.horizontal))
-            row.stackSpacing = 6
-            row.children = [labelNode, chevron]
-            content = row
-        } else {
-            content = labelNode
-        }
-
-        let box = RenderNode.box(child: content)
-        box.isRowLink = ctx.env.formRow
-        if ctx.env.formRow, ctx.env.isEnabled { box.rowLinkValue = value ?? nil }
-        if ctx.env.isEnabled, let nav = ctx.navigation {
-            switch value {
-            case .some(.some(let value)):
-                box.tapAction = { [weak nav] in nav?.push(value: value) }
-                box.pressFeedback = .ripple
-            case .some(.none):
-                break
-            case .none:
-                let destination = makeDestination
-                box.tapAction = { [weak nav] in nav?.push(destination) }
+        let chevron = RenderNode(kind: .text("›"))
+        chevron.font = .body
+        chevron.color = Color(white: 0, opacity: 0.3)
+        let row = RenderNode(kind: .stack(.horizontal))
+        row.stackSpacing = 6
+        row.children = [labelNode, chevron]
+        let box = RenderNode.box(child: row)
+        box.isRowLink = true
+        if ctx.env.isEnabled {
+            box.rowLinkValue = value ?? nil
+            if let activate {
+                box.tapAction = activate
                 box.pressFeedback = .ripple
             }
         }
@@ -2075,13 +2178,16 @@ struct _NavigationDestinationView {
 extension _NavigationDestinationView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
-        // Registered as the screen builds, and again when a view around it
-        // is reused (a navigation level taken as kept, NavigationLevels.swift):
-        // the screen on top's, as the screen a link pushes from is the one
-        // shown. A level kept hidden under it registers none.
+        // A declaration reaches the stack above it. If one disappears,
+        // rebuilding only the child would leave the old builder registered.
+        // Hidden screens keep their own declarations until they return.
         if let nav = ctx.navigation {
-            let type = type, make = make
-            Runtime.shared.registerFrameEffect(chrome: true, local: true) { [weak nav] in nav?.destinations[type] = make }
+            let type = type, make = make, level = ctx.navigationLevel
+            Runtime.shared.registerFrameEffect(chrome: true) { [weak nav] in
+                guard let nav else { return }
+                if level == 0 { nav.rootDestinations[type] = make }
+                else if level <= nav.stack.count { nav.stack[level - 1].destinations[type] = make }
+            }
         }
         var sub = ctx.descend("navdestination")
         return buildNode(view: child, ctx: &sub)
@@ -2488,14 +2594,14 @@ extension View {
     }
 }
 
-/// `.toolbar { Button("Open") { … } }` — a trailing navigation-bar item. Mirrors
-/// SwiftUI's ViewBuilder `toolbar(content:)` overload (the same source compiles
-/// against real SwiftUI on Apple). We pull the first button's label text and
-/// tap action out of the toolbar content and hand them to the navigation bar,
-/// which renders a native trailing button.
+/// `.toolbar { … }`: its items place themselves in the navigation bar. Views
+/// without a `ToolbarItem` (SwiftUI's ViewBuilder `toolbar(content:)`) are an
+/// item each, where a `ToolbarItem` without a placement goes.
 struct _ToolbarView<Content: View> {
     let child: any View
     let content: Content
+    /// Whether the content is `ToolbarContent`, not views.
+    var itemsPlaceThemselves = false
 
     typealias Body = Never
     var body: Never { fatalError("primitive view") }
@@ -2505,17 +2611,19 @@ extension _ToolbarView: _InternalPrimitiveView {
     @MainActor
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         var probe = ctx.descend("toolbaritem")
-        // Building the toolbar content registers any `ToolbarItem`s into the
-        // navigation state as a side effect (their nodes are placeholders).
-        let itemNode = buildNode(view: content, ctx: &probe)
-        // Legacy bare-button form (`.toolbar { Button }`): pull the first
-        // button's label + action as the single trailing item. ToolbarItems
-        // return tap-free placeholders, so the probe can't double-register.
-        if let action = firstTapAction(itemNode) {
-            let nav = ctx.navigation, title = firstText(itemNode) ?? "Open"
-            Runtime.shared.registerFrameEffect(chrome: true) {
-                nav?.trailingTitle = title
-                nav?.trailingAction = action
+        if itemsPlaceThemselves {
+            // Each registers itself with the navigation state as it is built
+            // (the nodes are placeholders).
+            _ = buildNode(view: content, ctx: &probe)
+        } else {
+            let several = _severalViews(content, probe) ?? _SeveralViews(views: [("", content)])
+            for (place, view) in several.once {
+                var sub = probe.descend(place)
+                _ = buildNode(view: view, ctx: &sub)
+            }
+            for (place, view) in several.views {
+                var sub = place.isEmpty ? probe : probe.descend(place)
+                _ = ToolbarItem { AnyView(view) }.makeNode(&sub)
             }
         }
         var sub = ctx.descend("toolbarchild")
@@ -3029,7 +3137,7 @@ func _menuItemsParam(_ items: [_BarItem]) -> String {
     guard items.contains(where: { $0.menu != nil }) else { return "" }
     return items.map { item in
         guard let menu = item.menu else { return "" }
-        let rows = encodeRowActions(menu.items) + (menu.layout.map { "\u{1D}" + MenuContents.encoded($0) } ?? "")
+        let rows = encodeRowActions(menu.items, keepSystemTint: true) + (menu.layout.map { "\u{1D}" + MenuContents.encoded($0) } ?? "")
         return rows.split(separator: "\n", omittingEmptySubsequences: false).joined(separator: " ")
     }.joined(separator: "\n")
 }

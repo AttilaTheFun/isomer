@@ -807,6 +807,64 @@ struct SnapshotRunner {
         }
     }
 
+    /// Several views in a place for one are one below the other, centred, as
+    /// in a `VStack` (measured on iOS 27.2): an app's own view of several,
+    /// too, and when it comes to several only later.
+    @MainActor
+    static func checkColumns() {
+        struct Words: View {
+            let more = State(wrappedValue: false)
+            var body: some View {
+                Button("One") { more.wrappedValue = true }
+                if more.wrappedValue { Text("A longer one") }
+            }
+        }
+        struct Shown<Content: View>: View {
+            let cover: Bool
+            @ViewBuilder let content: () -> Content
+            var body: some View {
+                if cover {
+                    Color.clear.fullScreenCover(isPresented: .constant(true), content: content)
+                } else {
+                    Color.clear.sheet(isPresented: .constant(true), content: content)
+                }
+            }
+        }
+        @MainActor func check(_ name: String, last: Bool = true, @ViewBuilder _ view: @escaping () -> some View) {
+            let runtime = Runtime()
+            Runtime.run(in: runtime) {
+                let host = RecordingHost()
+                var frames: [String: CGRect] = [:]
+                host.onText = { frames[$0] = $1 }
+                Renderer.bind(SheetRenderer())
+                runtime.installRootView(view)
+                runtime.start(host: host, width: 390, height: 800)
+                @MainActor func settle() { for _ in 0..<4 { host.time += 0.5; runtime.renderFrame() } }
+                settle()
+                guard let one = frames["One"] else { failures += 1; return print("FAIL \(name): nothing shown") }
+                runtime.pointerEvent(kind: 0, x: one.midX, y: one.midY)
+                runtime.pointerEvent(kind: 1, x: one.midX, y: one.midY)
+                settle()
+                let found = ["One", "A longer one"].compactMap { frames[$0] } + (last ? [frames["Last"]].compactMap { $0 } : [])
+                let below = zip(found, found.dropFirst()).allSatisfy { $0.maxY <= $1.minY && abs($0.midX - $1.midX) < 1 }
+                if found.count != (last ? 3 : 2) || !below {
+                    failures += 1
+                    print("FAIL \(name): not one below the other: \(found)")
+                }
+            }
+        }
+        check("a scroll view") { ScrollView { Words(); Text("Last") } }
+        check("a scroll view of one", last: false) { ScrollView { Words() } }
+        check("a sideways scroll view") { ScrollView(.horizontal) { Words(); Text("Last") } }
+        check("a scroll view of a stack and another") { ScrollView { HStack { Words() }.hidden(); VStack { Words() }; Text("Last") } }
+        check("a window") { Words(); Text("Last") }
+        check("a window of one", last: false) { Words() }
+        check("a sheet") { Shown(cover: false) { Words(); Text("Last") } }
+        check("a cover") { Shown(cover: true) { Words(); Text("Last") } }
+        check("a navigation stack") { NavigationStack { Words(); Text("Last") } }
+        check("a titled navigation stack") { NavigationStack { Group { Words(); Text("Last") }.navigationTitle("Title") } }
+    }
+
     @MainActor
     static func checkSheetTaps() {
         let runtime = Runtime()
@@ -954,6 +1012,7 @@ struct SnapshotRunner {
         checkSheetDrag()
         checkSheetTaps()
         checkPresentedTaps()
+        checkColumns()
         checkMenuParts()
         checkControlGroupInMenu()
 

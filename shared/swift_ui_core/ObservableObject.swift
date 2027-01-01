@@ -307,6 +307,10 @@ let _combineDynamicPropertyTypes: [Any.Type] = [
     EnvironmentObject<_DescriptorProbe>.self, _OnReceiveProperty<Just<Int>>.self,
 ]
 
+/// `.onReceive`'s view, by its generic type (Node.swift).
+let _onReceiveDescriptor = _typeDescriptor(_OnReceiveView<EmptyView, Just<Int>>.self)
+
 #else
 let _combineDynamicPropertyTypes: [Any.Type] = []
+let _onReceiveDescriptor: UnsafeRawPointer? = nil
 #endif

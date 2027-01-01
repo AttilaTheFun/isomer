@@ -569,6 +569,18 @@ extension DatePicker: _PrimitiveView {
 
     func makeNode(_ ctx: inout BuildContext) -> RenderNode {
         let binding = selection
+        let styles = ctx.env[_DatePickerStylesKey.self]
+        // An app's style: its body is built with the style taken off, so a
+        // DatePicker inside it is drawn by the style around.
+        if let custom = styles.last?.custom {
+            var sub = ctx.descend("datepickerstyled")
+            sub.env[_DatePickerStylesKey.self].removeLast()
+            return buildNode(view: custom(DatePickerStyleConfiguration(
+                label: .init(content: AnyView(label)), selection: binding, minimumDate: range.from, maximumDate: range.through,
+                displayedComponents: components)), ctx: &sub)
+        }
+        // The month in place (DatePickerStyle.swift), if there is a date in it.
+        let graphical = styles.last?.name == "graphical" && components.contains(.date)
         // Canonical semantic node; the self-drawing path swaps in
         // DrawnDatePicker via chrome expansion.
         // The value in the user's time zone: the date (yyyy-MM-dd) as `v`,
@@ -582,7 +594,7 @@ extension DatePicker: _PrimitiveView {
         let local = DatePickerValue(range.nearest(to: binding.wrappedValue))
         let words = (label as? Text)?.content ?? optionWords(label, ctx: &ctx).title
         // Words the host shows; anything else stands beside it.
-        let ownLabel = isMoreThanWords(label) && !ctx.env.labelsHidden
+        let ownLabel = isMoreThanWords(label) && !ctx.env.labelsHidden && !graphical
         var shown: [String] = []
         if components.contains(.date) { shown.append("date") }
         if components.contains(.hourAndMinute) { shown.append("time") }
@@ -613,8 +625,37 @@ extension DatePicker: _PrimitiveView {
             spec.params["disabled"] = "1"
             spec.onChange = nil
         }
+        if let style = styles.last?.name, style != "automatic" { spec.params["style"] = style }
         let node = RenderNode(kind: .hostView(spec))
         node.identityPath = ctx.path
+        if graphical {
+            var sub = ctx.descend("month")
+            sub.env[_DatePickerStylesKey.self] = []
+            let send = spec.onChange
+            let month = MonthCalendar(
+                day: local.date, first: spec.params["minDate"], last: spec.params["maxDate"], today: DatePickerValue(Date()).date,
+                tint: ctx.env.tint ?? .accentColor, pick: { send?($0) })
+            let range = range, both = components.contains(.hourAndMinute)
+            node.children = [buildNode(view: VStack(spacing: 0) {
+                month
+                if both {
+                    HStack(spacing: 8) {
+                        Text("Time").font(.system(size: 17, weight: .semibold)).foregroundColor(.primary)
+                        Spacer(minLength: 0)
+                        DatePicker<Text>(selection: binding, range: range, components: .hourAndMinute, label: Text("Time")).labelsHidden()
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 48)
+                }
+            }
+            // No wider than days of 56 points, in the middle of a wider place.
+            .frame(maxWidth: 7 * 56)
+            .frame(maxWidth: .infinity)
+            .padding(.leading, 8)
+            .padding(.bottom, both ? 25 : 11), ctx: &sub)]
+            node.expandsWidth = true
+            return node
+        }
         // A phone's label leads and its value trails, over the width there is.
         node.expandsWidth = Runtime.shared.compactWidth && !ctx.env.labelsHidden && !ownLabel && !words.isEmpty
         // As SwiftUI's: over the width on a phone, together elsewhere.

@@ -768,6 +768,8 @@ extension Runtime {
             buildCache[owner] = nil
             noteStateReads(path: owner, [])
             volatileOwners.remove(owner)
+            multiRowViewPaths.remove(owner)
+            severalViewPaths.remove(owner)
             animator.forgetAnimations(of: owner)
         }
         // (Its rebuild site stays until its node is freed and the sites are

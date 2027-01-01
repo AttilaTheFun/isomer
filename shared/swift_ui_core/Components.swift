@@ -551,6 +551,8 @@ private func filledBar(_ color: Color) -> RenderNode {
 struct WindowsTabItem {
     let label: String
     let icon: String
+    /// Its SF Symbol's name, "" for none.
+    var symbol = ""
     var badge = ""
 }
 
@@ -562,6 +564,7 @@ struct DrawnTabBar {
     let selected: Int
     let onSelect: (Int) -> Void
 
+    @MainActor
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
@@ -575,6 +578,10 @@ struct DrawnTabBar {
                                 Image(items[i].icon)
                                     .resizable()
                                     .scaledToFit()
+                                    .frame(width: 24, height: 24)
+                            } else if drawsSymbol(items[i].symbol) {
+                                Image(systemName: items[i].symbol)
+                                    .font(.system(size: 21))
                                     .frame(width: 24, height: 24)
                             }
                             Text(items[i].label)
@@ -700,6 +707,11 @@ extension Menu: _PrimitiveView {
         // the wire's colours, "" for none.
         if items.contains(where: { $0.tint != nil }) {
             params["tints"] = items.map { $0.tint.map(wireHexColor) ?? "" }.joined(separator: "\n")
+            // The host can keep a system colour dynamic. Keep the resolved
+            // colour too, for hosts that draw the symbols themselves.
+            if items.contains(where: { $0.tint?.systemName != nil }) {
+                params["tintNames"] = items.map { $0.tint.flatMap(systemColorName) ?? "" }.joined(separator: "\n")
+            }
         }
         // Lines, headings, submenus and checkmarks (`MenuContents`).
         if let layout = menu.layout { params["layout"] = MenuContents.encoded(layout) }

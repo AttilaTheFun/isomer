@@ -1,0 +1,19 @@
+load("@rules_swift//swift:swift_library.bzl", "swift_library")
+
+# Outlines for the SF Symbols, for the hosts that draw their own and have
+# none: Linux's and Windows'. A module of its own, so that a web or Android
+# app, which has its table elsewhere, doesn't carry this one.
+filegroup(
+    name = "srcs",
+    srcs = glob(["*.swift"]),
+    visibility = ["//visibility:public"],
+)
+
+swift_library(
+    name = "symbol_outlines",
+    package_name = "isomer",
+    srcs = [":srcs"],
+    module_name = "IsomerSymbolOutlines",
+    visibility = ["//visibility:public"],
+    deps = ["//shared/isomer_swift_ui"],
+)

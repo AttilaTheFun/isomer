@@ -158,6 +158,8 @@ struct TextFieldRegion {
     let selectionSet: ((Int, Int) -> Void)?
     let monospaced: Bool
     let submit: (() -> Void)?
+    /// `.onKeyPress` handlers around it, innermost first.
+    var keyPress: [KeyPressHandler] = []
 }
 
 struct SurfaceMargins {
@@ -380,6 +382,10 @@ final class _CullingHost: HostBridge, ControlRasterDrawing {
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, color: color) }
     }
+    func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool {
+        guard visible(rect) else { return true }
+        return (base as? ControlRasterDrawing)?.drawSymbolOutline(name, in: rect, bold: bold, color: color) ?? false
+    }
     func drawText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, family: String?, design: String?, color: HostColor) {
         if visible(rect) { base.drawText(text, in: rect, fontSize: fontSize, weight: weight, family: family, design: design, color: color) }
     }
@@ -542,6 +548,9 @@ struct _FadingHost: HostBridge, ControlRasterDrawing {
     func drawPath(_ subpaths: [[CGPoint]], closed: [Bool], fill: HostColor?, stroke: HostColor?, lineWidth: Double) {
         base.drawPath(subpaths, closed: closed, fill: fill.map(fade), stroke: stroke.map(fade), lineWidth: lineWidth)
     }
+    func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool {
+        (base as? ControlRasterDrawing)?.drawSymbolOutline(name, in: rect, bold: bold, color: fade(color)) ?? false
+    }
     func drawCapsules(in rect: CGRect, layers: [CapsuleLayer], opacity: Double) -> Bool {
         (base as? ControlRasterDrawing)?.drawCapsules(in: rect, layers: layers, opacity: opacity * alpha) ?? false
     }
@@ -661,6 +670,9 @@ package final class Runtime {
     /// Non-zero while a level kept hidden builds or makes its registrations
     /// again: chrome registrations are not made then.
     var hiddenNavigationLevelDepth = 0
+    /// The view about to be built is all a scroll view or a sheet shows
+    /// (`buildColumn(of:ctx:whole:)`), until that view has asked.
+    var buildingWholeContent = false
     /// The hidden levels' places: the last whole frame's, those of the
     /// whole frame being built, and those the appearances were last
     /// reconciled with.
@@ -988,7 +1000,13 @@ package final class Runtime {
     /// frame is drawn (`renderFrame`).
     var onChangeActions: [() -> Void] = []
     /// Inside `renderFrame`'s build passes.
-    var buildingFrame = false
+    var buildingFrame = false {
+        didSet { comparedEnvironments = nil }
+    }
+    /// The last two environments compared in the frame being built (Reuse.swift).
+    var comparedEnvironments: _ComparedEnvironments?
+    /// How many were compared, for tests.
+    package var environmentsCompared = 0
     /// The tree is being handed to the renderer, which builds a
     /// GeometryReader's content as it encodes it: an `.onChange` queued then
     /// runs after the hand-over, with the frame's other deferred actions.
@@ -1563,7 +1581,7 @@ package final class Runtime {
         stateReadStack.append([])
         let rootView = makeRootView()
         noteStateReads(path: "app", stateReadStack.removeLast())
-        let root = buildNode(view: rootView, ctx: &ctx)
+        let root = buildColumn(of: rootView, ctx: &ctx)
         recordingStateOwners = false
         // The views it no longer reached lose their state (State.swift).
         dropStateOfViewsGone()
@@ -1593,6 +1611,9 @@ package final class Runtime {
         ctx.usesDrawnSymbols = true
         if let sizes = host as? SymbolMeasuring {
             ctx.symbolSize = { sizes.symbolSize($0, fontSize: $1) }
+        }
+        if let outlines = host as? SymbolOutlining {
+            ctx.outlinesSymbol = { outlines.symbolOutline($0) != nil }
         }
         ctx.inputs = layoutInputsEpoch
         return ctx
@@ -1779,6 +1800,11 @@ package final class Runtime {
     var listVisibleAnchor: [String: String] = [:]
     public internal(set) var listEpochs: [String: Int] = [:]
     var multiRowViewPaths: Set<String> = []
+    /// The views in stacks and the like that came to no view or to several:
+    /// such a view has no site (InPlace.swift), and a change it observes
+    /// still counts. Out again as it comes to one view, and with its state
+    /// as it goes (`dropState`).
+    package internal(set) var severalViewPaths: Set<String> = []
     /// The rows of a List's `ForEach` that turned out to hold a disclosure
     /// group, by their places: looked into as the rows are collected, so the
     /// group's rows are counted among the list's (how many it has, and which
@@ -1853,6 +1879,7 @@ package final class Runtime {
             let actions = onChangeActions
             onChangeActions = []
             for action in actions { action() }
+            comparedEnvironments = nil
             let changed = needsRender
             needsRender = wanted
             guard changed else { break }
@@ -2964,14 +2991,15 @@ package final class Runtime {
                 }
                 return
             }
-            if focusedFieldPath != nil {
-                blurTextInput()
-            }
             // A finger may drift inside a button, but crossing onto the
             // panel must not trigger the scrim underneath it.
             guard let pressed = pressedTap,
                   let tap = tapRegions.last(where: { $0.hittable && $0.rect.contains(point) }),
-                  tap.id == pressed.id else { return }
+                  tap.id == pressed.id else {
+                blurTextInput()
+                return
+            }
+            // A button leaves the field being edited focused, as Apple's do.
             if let at = tap.actionAt { at(point) } else { tap.action() }
             // A tap may mutate plain (non-@State) runtime state such as the
             // TabView selection, so always schedule a frame after handling it.
@@ -3458,6 +3486,10 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
             host.drawPath(path.lines, closed: Array(repeating: path.filled, count: path.lines.count),
                           fill: path.filled ? tint : nil, stroke: path.filled ? nil : tint,
                           lineWidth: path.lineWidth)
+        } else if let name = node.symbolName, node.symbolIsImage,
+                  (host as? ControlRasterDrawing)?.drawSymbolOutline(
+                      name, in: node.frame, bold: node.font.weight.value >= 600, color: foreground.hostColor) == true {
+            // The host's outline of a symbol the core has none of.
         } else {
             host.drawText(
                 string,
@@ -3591,7 +3623,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                     rect: node.frame, path: path, get: get, set: set, fontSize: node.font.size,
                     secure: false, multiline: true, textEditor: true, document: editor,
                     selectionGet: node.selectionGet, selectionSet: node.selectionSet,
-                    monospaced: node.font.design == .monospaced, submit: node.textSubmit
+                    monospaced: node.font.design == .monospaced, submit: node.textSubmit, keyPress: node.keyPress
                 ))
             }
             return
@@ -3649,7 +3681,7 @@ private func _drawNode(_ node: RenderNode, pass: RenderPass) {
                 secure: node.secureEntry, multiline: multiline, textEditor: node.textEditor, document: nil,
                 selectionGet: node.selectionGet, selectionSet: node.selectionSet,
                 monospaced: node.font.design == .monospaced,
-                submit: node.textSubmit
+                submit: node.textSubmit, keyPress: node.keyPress
             ))
         }
 

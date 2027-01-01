@@ -421,6 +421,44 @@ package protocol SymbolMeasuring {
     func symbolSize(_ name: String, fontSize: Double) -> CGSize?
 }
 
+/// A symbol as lines, on a square of 24 units with y down: what a host that
+/// has no SF Symbols draws for one (shared/symbol_outlines).
+package struct SymbolOutline: Sendable {
+    package struct Point: Hashable, Sendable {
+        package var x, y: Double
+        package init(x: Double, y: Double) { self.x = x; self.y = y }
+    }
+    package struct Line: Hashable, Sendable {
+        package var points: [Point]
+        package var closed: Bool
+        package init(points: [Point], closed: Bool) { self.points = points; self.closed = closed }
+    }
+
+    /// The square's side.
+    package static let side = 24.0
+
+    package let lines: [Line]
+    /// Filled, by the non-zero rule, and stroked round; else stroked alone.
+    package let filled: Bool
+    /// What a filled one leaves open: lines stroked out of it, the closed
+    /// ones whole.
+    package let cut: [Line]
+
+    package init(lines: [Line], filled: Bool, cut: [Line] = []) {
+        self.lines = lines
+        self.filled = filled
+        self.cut = cut
+    }
+
+    /// The stroke's width, in the square's units.
+    package func strokeWidth(bold: Bool) -> Double { filled ? 1.5 : bold ? 2.4 : 2 }
+}
+
+/// A host with outlines for the symbols the core has no drawing of.
+package protocol SymbolOutlining {
+    func symbolOutline(_ name: String) -> SymbolOutline?
+}
+
 /// A vector primitive in local coordinates. A group is composited at
 /// full opacity first, so a faded thumb still occludes the track.
 package struct CapsuleLayer: Hashable {
@@ -467,9 +505,12 @@ package protocol ControlRasterDrawing {
                          color: HostColor, background: HostColor?) -> Bool
     /// The image's opacity applies after its vector receives the tint.
     func drawSymbol(_ name: String, in rect: CGRect, fontSize: Double, color: HostColor, opacity: Double) -> Bool
+    /// A symbol the host has an outline of (`SymbolOutlining`).
+    func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool
 }
 
 extension ControlRasterDrawing {
+    package func drawSymbolOutline(_ name: String, in rect: CGRect, bold: Bool, color: HostColor) -> Bool { false }
     package func drawControlText(_ text: String, in rect: CGRect, fontSize: Double, weight: Int, design: String?,
                                  color: HostColor, background: HostColor?) -> Bool { false }
 }

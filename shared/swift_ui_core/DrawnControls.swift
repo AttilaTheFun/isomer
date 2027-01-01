@@ -75,21 +75,21 @@ struct DrawnPopUpList {
             VStack(alignment: .leading, spacing: 0) {
                 if let layout {
                     let menu = submenu(of: layout)
-                    if let menu, case .open(let title, _) = layout[menu] {
-                        row(Row(title: title), mark: "\u{2039}") { inside.removeLast() } // ‹
+                    if let menu, case .open(let submenu) = layout[menu] {
+                        row(Row(title: submenu.title), mark: "\u{2039}") { inside.removeLast() } // ‹
                         Divider()
                     }
                     ForEach(lines(of: layout, in: menu), id: \.at) { line in
                         let at = line.at
                         switch line.part {
-                        case .item(let index, let on): item(index, on: on ?? false)
+                        case .item(let index, let on, _): item(index, on: on ?? false)
                         case .together(_, let how): together(line.together, how)
                         case .line: Divider()
                         case .heading(let title):
                             Text(title).font(.footnote).foregroundColor(.secondary)
                                 .padding(.horizontal, 14).padding(.top, 8)
-                        case .open(let title, let symbol):
-                            row(Row(title: title, symbol: symbol ?? ""), mark: "\u{203A}") { inside.append(at) } // ›
+                        case .open(let submenu):
+                            row(Row(title: submenu.title, symbol: submenu.symbol ?? ""), mark: "\u{203A}") { inside.append(at) } // ›
                         case .close: EmptyView()
                         }
                     }
@@ -139,10 +139,10 @@ struct DrawnPopUpList {
             HStack(spacing: 0) {
                 ForEach(lines[line], id: \.at) { at, part in
                     switch part {
-                    case .item(let index, let on) where rows.indices.contains(index):
+                    case .item(let index, let on, _) where rows.indices.contains(index):
                         cell(rows[index], on: on ?? false, how) { open = false; onSelect(index) }
-                    case .open(let title, let symbol):
-                        cell(Row(title: title, symbol: symbol ?? ""), on: false, how) { inside.append(at) }
+                    case .open(let submenu):
+                        cell(Row(title: submenu.title, symbol: submenu.symbol ?? ""), on: false, how) { inside.append(at) }
                     default: EmptyView()
                     }
                 }
@@ -255,6 +255,38 @@ struct DrawnSegmented {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color(white: 0.5, opacity: 0.16)))
+    }
+}
+
+/// An inline picker in a Form's row: its label when it shows one, then its
+/// choices, a row each, the chosen one checked.
+struct DrawnInlinePicker: View {
+    let title: String
+    let options: [String]
+    let selectedIndex: Int
+    let tint: Color?
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !title.isEmpty {
+                Text(title).foregroundColor(.primary).frame(minHeight: 22)
+            }
+            ForEach(0 ..< options.count, id: \.self) { index in
+                if index > 0 || !title.isEmpty { Divider().padding(.vertical, 11) }
+                Button(action: { onSelect(index) }) {
+                    HStack(spacing: 8) {
+                        Text(options[index]).foregroundColor(.primary)
+                        Spacer(minLength: 0)
+                        if index == selectedIndex {
+                            Image(systemName: "checkmark").foregroundColor(tint ?? .accentColor)
+                        }
+                    }
+                    .frame(minHeight: 22)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
 

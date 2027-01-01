@@ -146,6 +146,23 @@ func checkFrameWork(_ mock: MockRenderer) {
     expect(shows("Row 3 said marked 8") && shows("Row 4 0"), "and in a frame of its own")
     given = [:]
 
+    // The rows of a list have one environment: it is compared with the last
+    // frame's once, whether it is another or not.
+    struct InOne: View {
+        var body: some View {
+            List { ForEach(0 ..< 20) { Changing(row: $0).accessibilityIdentifier("id") } }
+                .environment(\.mark, given["mark"] ?? "")
+        }
+    }
+    show(InOne())
+    for mark in ["marked ", nil] {
+        given["mark"] = mark
+        let compared = runtime.environmentsCompared
+        wholeFrame()
+        expect(shows("Row 3 \(mark ?? "")0") && shows("Row 19 \(mark ?? "")0"), "every row has its list's environment")
+        expect(runtime.environmentsCompared - compared < 8, "which is compared once (\(runtime.environmentsCompared - compared) times)")
+    }
+
     // Whether something in a view stretches is found once a pass, however
     // many stacks the view is in.
     struct Nested: View {

@@ -617,6 +617,7 @@ extension View {
         ignoresSafeArea(.all, edges: edges)
     }
 
+    @_disfavoredOverload
     nonisolated public func overlay<Overlay: View>(_ overlay: Overlay, alignment: Alignment = .center) -> some View {
         _ModifiedView(child: self, descend: "overlay", pure: true) { inner, ctx in
             let box = RenderNode.box(child: inner)
@@ -633,6 +634,17 @@ extension View {
         @ViewBuilder content: () -> Overlay
     ) -> some View {
         overlay(content(), alignment: alignment)
+    }
+
+    /// A style over the view, as large as it: `Divider().overlay(.red)`.
+    nonisolated public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
+        _ModifiedView(child: self, descend: "overlay", pure: true) { inner, ctx in
+            let box = RenderNode.box(child: inner)
+            var sub = ctx.descend("overlay-content")
+            box.overlay = buildChildren(of: _styleView(style), ctx: &sub)
+            for layer in box.overlay { layer.fillEdges = edges }
+            return box
+        }
     }
 
     nonisolated public func cornerRadius(_ radius: CGFloat, antialiased: Bool = true) -> some View {

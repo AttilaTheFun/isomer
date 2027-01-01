@@ -31,8 +31,9 @@ struct LoneRootScreen: View {
 
 /// A renderer that draws its own navigation chrome.
 final class DrawnNavigationMockRenderer: TreeRenderer {
+    private(set) var lastTree: RenderNode?
     var semanticNavigation: Bool { false }
-    func render(tree: RenderNode) {}
+    func render(tree: RenderNode) { lastTree = tree }
 }
 
 struct TwoRootsScreen: View {

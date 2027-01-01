@@ -358,6 +358,7 @@ package final class RenderNode {
 
     /// Axis of the stack that owns this spacer (spacers only stretch along
     /// their stack's axis).
+    /// (A divider's too: it lies across it.)
     var spacerAxis: StackAxis?
 
     /// Structural identity (set for nodes with persistent state of their
@@ -1302,11 +1303,13 @@ func _viewKind(_ view: any View) -> _ViewKind {
 }
 
 /// What a view with a body of its own is: nothing more, but for the content
-/// an app's modifier modifies, which a list and the containers look through.
+/// an app's modifier modifies and `.onReceive`'s view, which a list and the
+/// containers look through.
 /// (Told by its generic type: asked as a cast, it would cost every other
 /// type of view a scan of the conformances.)
 private func _compositeKind(_ view: any View) -> _ViewKind {
-    _isStruct(type(of: view)) && _typeDescriptor(type(of: view)) == _modifierContentDescriptor ? .around : []
+    guard _isStruct(type(of: view)), let descriptor = _typeDescriptor(type(of: view)) else { return [] }
+    return descriptor == _modifierContentDescriptor || descriptor == _onReceiveDescriptor ? .around : []
 }
 
 private struct _AnyModifier: ViewModifier {
@@ -1315,7 +1318,50 @@ private struct _AnyModifier: ViewModifier {
 
 private let _modifierContentDescriptor = _typeDescriptor(_ViewModifier_Content<_AnyModifier>.self)
 
-nonisolated(unsafe) private var _viewKindsByDescriptor: [UnsafeRawPointer: _ViewKind] = [:]
+/// Begins with the views almost every screen has: a window's, a stack's and a
+/// scroll view's content is asked what it stands for, and the casts that find
+/// it out scan every conformance for each of these types, a twentieth of
+/// what opening a screen took.
+nonisolated(unsafe) private var _viewKindsByDescriptor: [UnsafeRawPointer: _ViewKind] = {
+    var kinds: [UnsafeRawPointer: _ViewKind] = [:]
+    for (type, kind) in _knownViewKinds { if let descriptor = _typeDescriptor(type) { kinds[descriptor] = kind } }
+    return kinds
+}()
+
+/// What those views are, each answered by its own type, statically.
+private let _knownViewKinds: [(type: any View.Type, kind: _ViewKind)] = {
+    typealias Some = EmptyView
+    func known<P: _PrimitiveView & View>(_ type: P.Type) -> (type: any View.Type, kind: _ViewKind) {
+        var kind: _ViewKind = .primitive
+        if P._isReusableBuild { kind.insert(.reusable) }
+        if P._isAroundViews { kind.insert(.around) }
+        return (type, kind)
+    }
+    return [
+        known(_ModifiedView.self), known(_TaskModifier<Some>.self), known(_OnChangeView<Some, Int>.self),
+        known(_PresentationModifier<Some>.self), known(_ToolbarView<Some>.self), known(_NavigationTitleView.self),
+        known(NavigationStack<Some>.self), known(NavigationSplitView<Some, Some, Some>.self),
+        known(List<Some>.self), known(ScrollView<Some>.self), known(Section<Some>.self),
+        known(VStack<Some>.self), known(HStack<Some>.self), known(AnyView.self),
+        known(Text.self), known(Image.self), known(Button<Some>.self), known(Spacer.self), known(Color.self),
+    ]
+}()
+
+/// The kinds told above that the casts don't find (tests).
+package var _knownViewKindMismatches: [String] {
+    _knownViewKinds.compactMap { type, told in
+        var kind: _ViewKind = []
+        if let primitive = type as? any _PrimitiveView.Type {
+            kind.insert(.primitive)
+            if type is any _ReusableBuild.Type { kind.insert(.reusable) }
+            if type is any _AroundViews.Type { kind.insert(.around) }
+            if primitive._isReusableBuild != kind.contains(.reusable) { return "\(type)" }
+        }
+        if type is any _MultiView.Type { kind.insert(.multi) }
+        if type == _EnvironmentModifier.self { kind.insert(.environment) }
+        return kind == told ? nil : "\(type)"
+    }
+}
 
 /// Whether a view's `Body` is `Never` (it has no body of its own).
 private func _bodyIsNever<V: View>(_ view: V) -> Bool { V.Body.self == Never.self }
@@ -1418,6 +1464,11 @@ func appendChildrenByKind(
     ctx: inout BuildContext,
     into result: inout [RenderNode]
 ) {
+    // (Asked once: a view further in isn't all its container shows, but
+    // through what follows here.)
+    let runtime = Runtime.shared
+    let whole = runtime.buildingWholeContent
+    if whole { runtime.buildingWholeContent = false }
     let kind = _viewKind(view)
     if kind.contains(.multi), let multi = view as? _MultiView {
         for entry in multi.childViews() {
@@ -1433,6 +1484,7 @@ func appendChildrenByKind(
         var sub = ctx.descend(environment.descend)
         environment.transform(&sub.env)
         let before = result.count
+        runtime.buildingWholeContent = whole
         appendChildren(of: environment.child, ctx: &sub, into: &result)
         environment.noteScheme(sub.env.colorScheme, around: ctx.env.colorScheme, on: result[before...])
         return
@@ -1443,17 +1495,27 @@ func appendChildrenByKind(
     // (A composite's body comes to them below.)
     if kind.contains(.around), !kind.isComposite, let modifier = view as? _AroundViews {
         if var sub = modifier._within(ctx) {
+            runtime.buildingWholeContent = whole
             appendChildren(of: modifier._oneView, ctx: &sub, into: &result)
             return
         }
-        if _mayStandForSeveral(view), let several = _severalViews(view, ctx) {
+        if _mayStandForSeveral(view), let several = _severalViews(view, ctx, whole: whole) {
             for (place, once) in several.once.reversed() {
                 var sub = ctx.descend(place)
                 _ = buildNode(view: once, ctx: &sub)
             }
+            var parts: [RenderNode] = []
             for (place, each) in several.views {
                 var sub = ctx.descend(place)
-                appendChildren(of: each, ctx: &sub, into: &result)
+                appendChildren(of: each, ctx: &sub, into: &parts)
+            }
+            if several.life.isEmpty {
+                result += parts
+            } else {
+                var sub = ctx.descend("whole")
+                var all: any View = _BuiltContent(node: _column(of: parts))
+                for (index, modifier) in several.life.enumerated() { all = modifier._around(all, all: sub.path + "/\(index)") }
+                result.append(buildNode(view: all, ctx: &sub))
             }
             return
         }
@@ -1475,7 +1537,9 @@ func appendChildrenByKind(
         var sub = ctx.descend(typeName(view))
         var parts: [RenderNode] = []
         _trackingObservation(at: ctx.path) {
-            appendChildren(of: _connectedBody(of: view, ctx: ctx), ctx: &sub, into: &parts)
+            let body = _connectedBody(of: view, ctx: ctx)
+            runtime.buildingWholeContent = whole
+            appendChildren(of: body, ctx: &sub, into: &parts)
         }
         if parts.count == 1 {
             if parts[0].buildPath == nil { parts[0].buildPath = sub.path }
@@ -1487,6 +1551,30 @@ func appendChildrenByKind(
         return
     }
     result.append(buildNode(view: view, ctx: &ctx))
+}
+
+/// What a scroll view, a window, a sheet or a navigation stack shows: one
+/// view as it is, and several one below the other, as a `VStack` has them
+/// (measured on iOS 27.2; a sideways scroll view's too). `whole`: what is
+/// around all of it is around it as one (AroundViews.swift).
+@MainActor
+func buildColumn(of view: any View, ctx: inout BuildContext, whole: Bool = false) -> RenderNode {
+    Runtime.shared.buildingWholeContent = whole
+    return _column(of: buildChildren(of: view, ctx: &ctx))
+}
+
+@MainActor
+private func _column(of parts: [RenderNode]) -> RenderNode {
+    if parts.count == 1 { return parts[0] }
+    let column = RenderNode(kind: .stack(.vertical))
+    column.children = parts
+    for part in parts {
+        if case .spacer = part.kind {
+            part.pinRebuildSite()
+            part.spacerAxis = .vertical
+        }
+    }
+    return column
 }
 
 /// A multi-view outside a stack container (e.g. an `if` at the top of a

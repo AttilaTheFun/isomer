@@ -2825,11 +2825,15 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkControlGroups(mock)
     checkOutlineRows(mock)
     checkAroundViews(mock)
+    checkAroundWholeContent(mock)
+    checkViewsOfSeveralGone(mock)
     checkFrameWork(mock)
+    checkToolbarViews(mock)
     checkRowsChosenByID(mock)
     checkComponentStyles()
     checkNamedTextOpacity()
     checkSymbolSizing()
+    checkSymbolOutlines()
     checkHighlighterPlainColor(mock)
     checkDisabledSegmentHitTesting()
     checkSwiftButtons()
@@ -2850,8 +2854,11 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkScaledMaterialHeadline()
     checkRetainedMaterialHeadline()
     checkToolbarVisibility(mock)
+    checkDividers(mock)
     checkTabBadges(mock)
     checkFieldEditor(mock)
+    checkFieldKeyPresses(mock)
+    checkFieldsLeft()
     checkGeometryReaderPlacement(mock)
     checkGeometryControlPlacement()
     checkPrincipalTitleView(mock)
@@ -4911,6 +4918,7 @@ struct EllipticalScreen: View {
 
 @MainActor
 func checkEllipticalGradient(_ mock: MockRenderer) {
+    checkAngularGradientAngles(mock)
     Runtime.shared.installRootView { EllipticalScreen() }
     Runtime.shared.start(host: StubHost(), width: 390, height: 844)
     let gradients = flatNodes(lastFlatTree(mock)) { $0.gradient != nil }.compactMap(\.gradient)
@@ -4923,6 +4931,39 @@ func checkEllipticalGradient(_ mock: MockRenderer) {
     let again = getRoot(byteBuffer: &buffer) as IsoFlat_Node
     let kept = flatNodes(again) { $0.gradient?.contains("\"ell\":[0.1,0.6]") == true }
     expect(!kept.isEmpty, "and the decoder keeps them")
+}
+
+/// Rounding an angular gradient's angles to four decimals stretches even
+/// one full turn. Check the numbers the native host reads, then change
+/// the turn slightly and carry the edit through the retained decoder.
+@MainActor
+private func checkAngularGradientAngles(_ mock: MockRenderer) {
+    let encoder = FlatTreeEncoder()
+    let decoder = FlatTreeDecoder { _, _ in }
+    var retained: RenderNode?
+    func check(_ root: IsoFlat_Node, start: Double, end: Double, _ label: String) {
+        let fills = flatNodes(root) { $0.gradient != nil }.compactMap(\.gradient)
+        guard fills.count == 1, let paint = parseJSON(fills[0]) else {
+            expect(false, "\(label) has one readable angular fill")
+            return
+        }
+        expect(paint["a0"].double == start, "\(label) keeps the start angle \(start)")
+        expect(paint["a1"].double == end, "\(label) keeps the end angle \(end)")
+    }
+    for (start, end) in [(0.0, 2 * Double.pi), (-Double.pi / 7, Double.pi / 3),
+                         (-Double.pi / 7, Double.pi / 3 + 0.000001)] {
+        Runtime.shared.installRootView {
+            Circle().fill(AngularGradient(colors: [.orange, .yellow, .orange], center: .center,
+                                          startAngle: .radians(start), endAngle: .radians(end)))
+        }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        check(lastFlatTree(mock), start: start, end: end, "host gradient")
+        let bytes = encoder.encodePatch(root: mock.lastTree!)
+        let updated = decoder.applyPatch(bytes: bytes, to: retained)
+        retained = updated
+        var buffer = ByteBuffer(bytes: FlatTreeEncoder().encode(root: updated))
+        check(getRoot(byteBuffer: &buffer), start: start, end: end, "retained gradient")
+    }
 }
 
 /// A DatePicker's value in the user's calendar: its date and time sent to
@@ -5003,6 +5044,117 @@ func checkDatePickerRange(_ mock: MockRenderer) {
     after = built(DatePicker("Due", selection: binding, in: ...last))
     expect(shown(after) == ["2026-03-20", "17:45", "", "", "2026-03-20", "17:45"], "up to a date: \(shown(after))")
     expect(shown(built(DatePicker("Due", selection: binding))) == ["2030-01-01", "09:15", "", "", "", ""], "and without a range, any")
+}
+
+/// `.datePickerStyle`: a month in place, and an app's own style.
+@MainActor
+func checkDatePickerStyle(_ previous: MockRenderer) {
+    // A month's days, against Foundation's calendar.
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.timeZone = TimeZone(secondsFromGMT: 0)!
+    var wrong: [String] = []
+    for count in stride(from: 1899 * 12, to: 2101 * 12, by: 1) {
+        let month = CalendarMonth(of: "2026-01-31")!.stepped(by: count - 2026 * 12)
+        let first = gregorian.date(from: DateComponents(year: month.year, month: month.month, day: 1))!
+        let length = gregorian.range(of: .day, in: .month, for: first)!.count, weekday = gregorian.component(.weekday, from: first) - 1
+        if month.length != length || month.firstWeekday != weekday { wrong.append(month.title) }
+    }
+    expect(wrong.isEmpty, "every month from 1899 to 2100 has its days: \(wrong.prefix(3))")
+    expect(CalendarMonth(of: "2026-01-31")?.stepped(by: -1).title == "December 2025" && CalendarMonth(of: "nonsense") == nil, "a month steps over a year")
+
+    let drawing = LayingOutMockRenderer()
+    Renderer.bind(drawing)
+    defer { Renderer.bind(previous) }
+    func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 } }
+    func at(_ text: String) -> Date { DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: text)! }
+    let binding = Binding(get: { pickedDate }, set: { pickedDate = $0; Runtime.shared.setNeedsRender() })
+    var round = 0
+    func show<V: View>(@ViewBuilder _ view: @escaping () -> V) {
+        round += 1
+        let id = round
+        Runtime.shared.installRootView { VStack { view() }.id(id) }
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        settle()
+    }
+    func frame() -> HostFrame { HostFrame(drawing.lastTree!) }
+    func tap(_ words: String) { expect(frame().tap(words), "\(words) can be tapped"); settle() }
+
+    pickedDate = at("2026-03-12T08:00")
+    show { DatePicker("Due", selection: binding, in: at("2026-03-10T09:15")...at("2026-04-20T17:45")).datePickerStyle(.graphical) }
+    expect(["March 2026", "SUN", "1", "31", "Time", "08:00"].allSatisfy(frame().shows) && !frame().shows("2026-03-12"), "the month in place, and the time")
+    tap("15")
+    expect(pickedDate == at("2026-03-15T08:00"), "a day keeps the time")
+    tap("9")
+    expect(pickedDate == at("2026-03-15T08:00"), "one before the range does nothing")
+    tap("10")
+    expect(pickedDate == at("2026-03-10T09:15"), "on the first day the time is the range's")
+    // The months beside it, as far as the range goes; a date the app sets shows its own month.
+    tap("March 2026")
+    expect(frame().shows("2026") && frame().shows("Apr") && !frame().shows("31"), "its name opens the year's months")
+    tap("Apr")
+    expect(frame().shows("April 2026") && !frame().shows("31") && pickedDate == at("2026-03-10T09:15"), "turning picks nothing")
+    tap("20")
+    expect(pickedDate == at("2026-04-20T09:15") && frame().shows("April 2026"), "a day of the month turned to")
+    pickedDate = at("2026-03-11T10:00")
+    Runtime.shared.setNeedsRender()
+    settle()
+    expect(frame().shows("March 2026"), "the app's date shows its month")
+
+    // With the year's months open the arrows go year by year, to the nearest
+    // month there is to pick in where the same one isn't.
+    func press(_ name: String) -> Bool {
+        let button = flatNodes(frame().root) { param($0, "a11yLabel") == name }.first { $0.tap != nil && param($0, "disabled") != "1" }
+        if let button { frame().send(button.tap, ""); settle() }
+        return button != nil
+    }
+    pickedDate = at("2027-03-15T08:00")
+    show { DatePicker("Due", selection: binding, in: at("2026-06-10")...at("2028-02-20"), displayedComponents: .date).datePickerStyle(.graphical) }
+    tap("March 2027")
+    expect(press("Previous Year") && frame().shows("2026"), "a year that begins later has an arrow to it")
+    expect(!press("Previous Year"), "the year before it none")
+    tap("2026")
+    expect(frame().shows("June 2026"), "and shows its first month")
+    tap("June 2026")
+    expect(press("Next Year") && press("Next Year") && !press("Next Year"), "forwards as far as the range")
+    tap("2028")
+    expect(frame().shows("February 2028"), "to its last month")
+    expect(!press("Next Month") && press("Previous Month") && frame().shows("January 2028"), "the days' arrows go month by month")
+    pickedDate = at("2026-03-11T10:00")
+
+    // The chosen day is on black, today on the tint: pale while another is chosen.
+    func inks(today: String) -> [[Double]] {
+        show { MonthCalendar(day: "2026-03-11", first: nil, last: nil, today: today, tint: Color(red: 1, green: 0, blue: 0), pick: { _ in }) }
+        func ink(_ color: IsoFlat_ColorRGBA?) -> [Double] {
+            color.map { [$0.r, $0.g, $0.b, $0.a].map { (Double($0) * 100).rounded() / 100 } } ?? []
+        }
+        let root = frame().root, day = String(today.suffix(2))
+        return flatNodes(root) { $0.fill.map { $0.a > 0 } ?? false }.map { ink($0.fill) } + ["11", day].map { words in ink(flatNodes(root) { $0.v == words }.first?.color) }
+    }
+    let another = inks(today: "2026-03-20"), same = inks(today: "2026-03-11")
+    expect(another == [[0, 0, 0, 1], [1, 0, 0, 0.12], [1, 1, 1, 1], [1, 0, 0, 1]], "the chosen day and today: \(another)")
+    expect(same == [[1, 0, 0, 1], [1, 1, 1, 1], [1, 1, 1, 1]], "today chosen: \(same)")
+
+    show { DatePicker("Due", selection: binding, displayedComponents: .hourAndMinute).datePickerStyle(.graphical) }
+    expect(frame().shows("10:00") && !frame().shows("March 2026"), "a time alone has no month")
+    show { DatePicker("Due", selection: binding, displayedComponents: .date).datePickerStyle(.compact) }
+    expect(frame().shows("2026-03-11") && !frame().shows("March 2026"), "the compact one its field")
+
+    // An app's own, which makes the platform's from what it is given.
+    struct Framed: DatePickerStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            VStack {
+                configuration.label
+                Text(configuration.minimumDate == nil ? "any" : "from")
+                Text(configuration.displayedComponents == .date ? "a date" : "both")
+                Button("Next") { configuration.selection += 86_400 }
+                GraphicalDatePickerStyle().makeBody(configuration: configuration)
+            }
+        }
+    }
+    show { DatePicker("Due", selection: binding, in: at("2026-03-01")..., displayedComponents: .date).datePickerStyle(Framed()) }
+    expect(["Due", "from", "a date", "March 2026"].allSatisfy(frame().shows), "an app's style has the picker's parts")
+    tap("Next")
+    expect(pickedDate == at("2026-03-12T10:00"), "and its date")
 }
 
 /// Where a control's label is more than words it is the app's own, beside the

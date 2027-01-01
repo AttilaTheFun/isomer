@@ -452,7 +452,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       ".iso-pass :is([data-hit],button,input,textarea,select,iframe){pointer-events:" + HITS + "}" +
       ".iso-bar-item:not(:disabled):hover{background:rgba(120,120,128,0.16) !important}" +
       ".iso-bar-item:not(:disabled):active{background:rgba(120,120,128,0.26) !important}" +
-      ".iso-tap:not(.iso-own-press):active{background-color:rgba(120,120,128,0.18) !important}" +
+      ".iso-tap:not(.iso-own-press):not([data-disabled]):active{background-color:rgba(120,120,128,0.18) !important}" +
       ".iso-switch{appearance:none;-webkit-appearance:none;width:44px;height:26px;flex:none;" +
       "border-radius:13px;background:rgba(120,120,128,0.35);position:relative;outline:none;" +
       "cursor:pointer;transition:background 0.15s;border:none;margin:0}" +
@@ -925,6 +925,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
     } else if (n.tap) {
       props["data-tap"] = n.tap; // exposed for headless smoke tests
       props.onClick = (e) => {
+        if (n.params?.disabled === "1") return; // The tap belongs to an enabled ancestor.
         e.stopPropagation();
         keyPressed = e.detail ? null : n.tap;
         sendEvent(n.tap, tapPlace(n, e));
@@ -962,6 +963,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const press = n.params || {};
       if (!link && (n.feedback || press.button !== undefined || press.pressable === "1")) {
         props.role = props.role || "button";
+        // A Toggle in the button style: a button that says whether it is in.
+        if (press.buttonToggle !== undefined) props["aria-pressed"] = press.buttonToggle === "1" ? "true" : "false";
         if (press.role === "cancel") props["data-iso-cancel"] = "";
         if (press.press) props.className += " iso-own-press";
         if (press.disabled === "1") props["aria-disabled"] = "true";
@@ -3576,32 +3579,48 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
             onSelect: (i) => sendEvent(n.edit, String(i)),
           });
         }
-        // `.pickerStyle(.inline)`: the choices themselves, a row each, as
-        // SwiftUI draws them in a Form: iOS's rows with the chosen one
-        // checked in the tint, the Mac's radio buttons (two columns wide).
+        // `.pickerStyle(.inline)`: the choices themselves, as SwiftUI draws
+        // them: iOS's rows, the chosen one checked in the tint; the Mac's
+        // radio buttons (two columns wide). The label comes first where it
+        // is shown: on iOS a row of its own, in a Form's row; on the Mac at
+        // the start, in a Form's row with the radios in a line at its end,
+        // elsewhere beside a column of them. A Mac Form's row without its
+        // label has a row a choice, its radio at the end.
         if (n.view === "picker" && p.style === "inline") {
           const choices = n.options || [];
           const chosen = Number(n.v) || 0;
           const mac = isDesktop();
-          return h("div", {
-            ...props, role: "radiogroup",
-            style: { ...props.style, display: "flex", flexDirection: "column", alignSelf: "stretch", width: "100%", minWidth: 0 },
-          }, choices.map((title, i) => h("button", {
+          const title = (mac || inRow) && p.labelsHidden !== "1" ? p.title || "" : "";
+          const line = mac && inRow && title !== "", rows = inRow && title === "" || !mac;
+          const size = { fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17 };
+          const ruled = (i) => rows && (i > 0 || title !== "");
+          // A Form's row pads its content: what its first and last choice
+          // have outside, the others have between them (52 and 37 pt a row).
+          const pitch = rows && inRow ? (mac ? 6.5 : 13) : 0, minHeight = mac ? 24 : pitch ? 26 : 44;
+          const radio = (i) => h("span", { key: "r", style: {
+            width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
+            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
+            background: i === chosen ? "#fff" : "transparent" } });
+          const mark = (i) => (mac ? radio(i) : i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null);
+          const buttons = choices.map((words, i) => h("button", {
             key: `o${i}`, type: "button", role: "radio", "aria-checked": i === chosen, disabled,
             onClick: (e) => { e.stopPropagation(); sendEvent(n.edit, String(i)); },
             style: {
-              display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: mac ? 24 : 44, padding: 0,
-              border: "none", borderTop: !mac && i > 0 ? "0.5px solid var(--iso-separator)" : "none",
-              background: "none", color: "inherit", fontFamily: SYSTEM_FONT, fontSize: mac ? 13 : 17,
-              textAlign: "left", cursor: "pointer", ...faded,
+              display: "flex", alignItems: "center", gap: rows ? 8 : 5, width: line ? "auto" : "100%", boxSizing: "content-box", minHeight, padding: 0,
+              ...(pitch && ruled(i) ? { paddingTop: pitch } : {}), ...(pitch && i < choices.length - 1 ? { paddingBottom: pitch } : {}),
+              border: "none", borderTop: ruled(i) ? "0.5px solid var(--iso-separator)" : "none",
+              background: "none", color: "inherit", ...size, textAlign: "left", cursor: "pointer", ...faded,
             },
-          },
-          mac ? h("span", { key: "r", style: {
-            width: 14, height: 14, borderRadius: 7, boxSizing: "border-box", flex: "0 0 auto",
-            border: i === chosen ? "4px solid var(--iso-tint)" : "1px solid rgba(120,120,128,0.6)",
-            background: i === chosen ? "#fff" : "transparent" } }) : null,
-          h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, title),
-          !mac && i === chosen ? symbolSVG(h, "checkmark", 17, "var(--iso-tint)", 600) : null)));
+          }, rows ? null : mark(i), h("span", { key: "t", style: { flex: "1 1 auto", minWidth: 0 } }, words), rows ? mark(i) : null));
+          const label = title ? h("span", { key: "title", "aria-hidden": true, style: {
+            display: "flex", alignItems: "center", minHeight, ...(pitch ? { paddingBottom: pitch } : {}), ...(line ? { flex: "1 1 auto" } : {}), ...size,
+          } }, title) : null;
+          const beside = mac && !inRow && label;
+          return h("div", {
+            ...props, role: "radiogroup", "aria-label": p.title || undefined,
+            style: { ...props.style, display: "flex", alignSelf: "stretch", width: "100%", minWidth: 0,
+              ...(line ? { flexWrap: "wrap", alignItems: "center", columnGap: 12 } : beside ? { alignItems: "flex-start", columnGap: 9 } : { flexDirection: "column" }) },
+          }, label, beside ? h("div", { key: "choices", style: { display: "flex", flexDirection: "column", flex: "1 1 auto", minWidth: 0 } }, buttons) : buttons);
         }
         // A pop-up panel (the platform's menu shape), not a <select>: a
         // Menu's options are its label then its actions; a picker's are
@@ -3674,6 +3693,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         const title = p.title || "";
         const labelled = title && p.labelsHidden !== "1";
         const disabled = p.disabled === "1";
+        // `.datePickerStyle(.graphical)`: the month in it, which the core draws.
+        if (kids && kids.length) return h("div", { ...props, role: "group", ...(title ? { "aria-label": title } : {}) }, kids);
         // Disabled, as the pickers are: its fields faded and inert, its label not.
         const own = { ...(labelled ? {} : props), ...(title ? { "aria-label": title } : {}), disabled };
         if (disabled) own.style = { ...own.style, opacity: 0.5 };
@@ -4873,7 +4894,8 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       // Capped, it is not greedy any more: it takes up to its cap and sits
       // where its parent aligns it (SwiftUI centres a `.frame(maxWidth: 320)`
       // box inside an `.infinity` frame) instead of growing from the edge.
-      s.flexGrow = 0;
+      // (In a column growing is its height, which has no cap.)
+      if (parentAxis !== "v") s.flexGrow = 0;
       if (s.alignSelf === "stretch") delete s.alignSelf;
     }
     // A wrapper round a capped frame takes its size, not its content's: the
@@ -4882,7 +4904,7 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
       const cap = cappedWidth(n);
       if (cap != null) {
         s.maxWidth = cap; s.width = "100%"; s.boxSizing = "border-box";
-        s.flexGrow = 0;
+        if (parentAxis !== "v") s.flexGrow = 0;
         if (s.alignSelf === "stretch") delete s.alignSelf;
       }
     }
@@ -4983,9 +5005,11 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (isSplit && i === 0) inSidebar++;
         // A frame's own size is its child's to fill (a 1pt hairline is
         // `Rectangle().frame(height: 1)`): no minimum of the shape's own.
-        const sizedBefore = sizedByFrame;
+        // Nor has one behind or over a box, which is as large as the box
+        // (`Divider().overlay(.red)`).
+        const sizedBefore = sizedByFrame, layered = !!(c.params && c.params.layer);
         sizedByFrame = n.k === "box"
-          ? { w: n.width != null, h: n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
+          ? { w: layered || n.width != null, h: layered || n.height != null, ...(n.padding ? {} : { width: n.width, height: n.height }) } : null;
         const cappedBefore = widthCappedByParent, freeBefore = [heightIsFree, widthIsFree];
         [heightIsFree, widthIsFree] = [childIsFree(n, c, "v"), childIsFree(n, c, "h")];
         widthCappedByParent = n.k === "box" || (n.k === "stack" && n.axis === "v");
@@ -5186,8 +5210,16 @@ export function createDOMTreeRenderer({ container, sendEvent, sendKey = (id, val
         if (n.min != null) { s.minWidth = n.min; s.minHeight = n.min; }
         return h("div", props);
       case "divider":
-        s.alignSelf = "stretch";
-        s.flex = "0 0 1px";
+        // Upright in a row (it grows down), its modifiers' boxes columns.
+        if (n.growH && !n.growW) {
+          s.width = 1;
+          s.flex = parentAxis === "h" ? "0 0 1px" : "1 1 auto";
+          s.alignSelf = parentAxis === "h" ? "stretch" : "center";
+        } else {
+          s.alignSelf = parentAxis === "z" ? "center" : "stretch";
+          s.height = 1;
+          s.flex = "0 0 1px";
+        }
         s.background = "rgba(120,120,128,0.3)";
         return h("div", props);
       case "scroll":

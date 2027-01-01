@@ -2449,6 +2449,51 @@ func checkOpenURL(_ mock: MockRenderer) {
     expect(texts.contains("Opened 1"), "the change the handler made is rendered (got \(texts))")
 }
 
+/// An app that shows nothing until its URL has come (a web site's page is its
+/// address) hears it all the same, in a window and in what scrolls.
+private struct NothingUntilOpened: View {
+    let scrolls: Bool
+    @State private var page: String?
+
+    @ViewBuilder private var pages: some View {
+        if let page {
+            Text("Page \(page)")
+            Text("Below")
+        }
+    }
+
+    var body: some View {
+        if scrolls {
+            ScrollView { Group { pages }.onOpenURL { opened($0) } }
+        } else {
+            Group { pages }.onOpenURL { opened($0) }
+        }
+    }
+
+    private func opened(_ url: URL) {
+        openedURLs.append(url.absoluteString)
+        page = url.host
+    }
+}
+
+@MainActor
+func checkOpenURLBeforeAnyView() {
+    for scrolls in [false, true] {
+        openedURLs = []
+        Runtime.shared.installRootView { NothingUntilOpened(scrolls: scrolls) }
+        Runtime.shared.start(host: StubHost(), width: 320, height: 480)
+        func settle() { var n = 0; while Runtime.shared.wantsFrame && n < 20 { Runtime.shared.renderFrame(); n += 1 } }
+        settle()
+        for page in ["first", "second"] {
+            Runtime.shared.openURL(external: "isomer-tests://\(page)")
+            settle()
+            expect(findTextInTree(Runtime.shared.retainedTree!, "Page \(page)"), "the page its URL asks for shows, scrolls \(scrolls)")
+        }
+        expect(openedURLs == ["isomer-tests://first", "isomer-tests://second"],
+               "each URL is heard once, over no view and over two, scrolls \(scrolls) (got \(openedURLs))")
+    }
+}
+
 /// `Link`: a button with its title, whose tap asks the host to open the
 /// destination (visor's onboarding has three in a Form). An app's own
 /// `openURL` is asked first.
@@ -5179,6 +5224,7 @@ struct Main {
         checkDatePickerValue(mock)
         checkDatePickerRange(mock)
         checkControlLabels(mock)
+        checkDatePickerStyle(mock)
         checkDrawnDatePicker(mock)
         checkDrawnSwitchTint(mock)
         checkItemDialogs(mock)
@@ -5216,6 +5262,7 @@ struct Main {
         checkPreferredSchemeRead(mock)
         checkSurfaceMargins(mock)
         checkOpenURL(mock)
+        checkOpenURLBeforeAnyView()
         checkLink(mock)
         checkRegistrationReplay(mock)
         checkToolbarContent(mock)
@@ -5301,6 +5348,7 @@ struct Main {
                "patches from frames' changes match whole passes (\(FlatTreeEncoder.totalIncrementalMismatches) of \(FlatTreeEncoder.totalIncrementalPasses) differ)")
         expect(FlatTreeEncoder.totalIncrementalPasses > 20, "frames were encoded from their changes (\(FlatTreeEncoder.totalIncrementalPasses))")
         print("frames encoded from their changes: \(FlatTreeEncoder.totalIncrementalPasses)")
+        expect(_knownViewKindMismatches.isEmpty, "view kinds told beforehand match the casts (\(_knownViewKindMismatches))")
         expect(_viewKindMismatches.isEmpty, "view kinds read from Body match the casts (\(_viewKindMismatches.prefix(5)))")
         expect(wireChecked.trees > 100 && wireChecked.patches > 10,
                "the encoder's trees and patches were checked against SwiftProtobuf's (\(wireChecked))")

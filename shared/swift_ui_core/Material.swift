@@ -60,6 +60,11 @@ extension View {
         background(shape.fill(style))
     }
 
+    /// `shape` filled with `style` over the view.
+    nonisolated public func overlay<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
+        overlay(shape.fill(style))
+    }
+
     /// Liquid Glass behind the view, in `shape` (a capsule by default).
     nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape()) -> some View {
         background(_GlassFill(glass: glass, shape: shape))

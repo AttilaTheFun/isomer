@@ -14,6 +14,10 @@ extension StoryCatalog {
             summary: "A view's size, fixed or as wide as it may be; space that pushes its neighbours apart; a line between them."
         ) { FramesStory() },
         Story(
+            "layout.dividers", "Dividers",
+            summary: "A line across the stack it is in: between rows, as wide as the column; between the views of a row, as tall as the row."
+        ) { DividersStory() },
+        Story(
             "layout.decoration", "Padding, background, overlay",
             summary: "Space around a view, a view behind it, and a view in front of it at an alignment."
         ) { DecorationStory() },
@@ -92,6 +96,36 @@ struct FramesStory: View {
                 Spacer()
             }
             .background(Color.green.opacity(0.2))
+        }
+    }
+}
+// end story
+
+// story: layout.dividers
+struct DividersStory: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Sunrise")
+            Divider()
+            HStack(spacing: 12) {
+                Text("07:12")
+                Divider()
+                VStack(alignment: .leading) {
+                    Text("East")
+                    Text("A clear sky").font(.caption)
+                }
+                Divider().padding(.vertical, 8)
+                Text("4 °C")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Divider().padding(.leading, 24)
+            HStack(spacing: 0) {
+                Color.orange.opacity(0.3).frame(width: 44)
+                Divider().overlay(.orange)
+                Divider().background(.orange).padding(8)
+                Text("Beside it").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(height: 60)
         }
     }
 }

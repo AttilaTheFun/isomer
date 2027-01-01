@@ -109,6 +109,13 @@ struct KeyPressHandler {
     let action: (KeyPress) -> KeyPress.Result
 }
 
+extension [KeyPressHandler] {
+    /// Each asked in turn; true once one took the key.
+    func take(_ press: KeyPress) -> Bool {
+        contains { $0.phases.contains(press.phase) && $0.action(press) == .handled }
+    }
+}
+
 extension View {
     /// `.onKeyPress(phases:action:)`: key presses while a text field in
     /// this subtree has focus (the field is where the platforms deliver
@@ -156,5 +163,15 @@ extension Runtime {
         keyPressHandled = false
         hostViewEvent(id: id, value: value)
         return keyPressHandled
+    }
+
+    /// A key in a window whose fields are drawn (Linux, Windows), asked of
+    /// the focused field's handlers before the field gets it
+    /// (`KeyPress(hostValue:)`): true when one took it.
+    public func focusedKeyPress(_ value: String) -> Bool {
+        guard let path = focusedFieldPath,
+              let handlers = textFieldRegions.last(where: { $0.path == path })?.keyPress, !handlers.isEmpty,
+              let press = KeyPress(hostValue: value) else { return false }
+        return handlers.take(press)
     }
 }

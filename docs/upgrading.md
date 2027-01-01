@@ -851,3 +851,18 @@ own changes, and this page gathers them.
 
 - A `Toggle` with `.toggleStyle(.button)` now uses the app's `ButtonStyle`
   when one surrounds it. Previously it kept its default border.
+- **Several views directly in a `ScrollView`, a window, a sheet, a cover, a
+  popover or a `NavigationStack` stand one below the other**, as SwiftUI has
+  them; they were on top of each other. If you relied on that, for a
+  background behind the content for example, put them in a `ZStack` or use
+  `.background` or `.overlay`. Views in a `GeometryReader` or an `overlay`
+  still overlap, as in SwiftUI.
+- **`.onAppear` and `.task` around an `if` wait for a view** directly in a
+  window or a `NavigationStack`, as they do in a stack and as in SwiftUI: with
+  `Group { if let page { … } }.task { page = await load() }` nothing ever
+  loads. Show something meanwhile (an `else` with a `ProgressView`), or put it
+  in a `ZStack` and the `.task` around that. Around all a `ScrollView`, a
+  sheet, a cover or a popover shows they run at once, as before, and
+  `.onOpenURL` and `.onReceive` always listen.
+- **A tap beside an alert no longer closes it.** One of its buttons does, or
+  Back on Android.

@@ -54,7 +54,7 @@ extension ScrollView: _PrimitiveView {
         node.identityPath = ctx.path
         node.showsIndicators = showsIndicators && !ctx.env.scrollIndicatorsHidden
         var sub = ctx.descend("scroll")
-        node.children = [buildNode(view: content, ctx: &sub)]
+        node.children = [buildColumn(of: content, ctx: &sub, whole: true)]
         return node
     }
 }

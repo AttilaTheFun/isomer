@@ -122,6 +122,7 @@ swift_library(
         "//windows/libraries/image_io",
         "//shared/isomer_swift_ui",
         "//shared:map_engine_windows",
+        "//shared/symbol_outlines",
     ],
 )
 

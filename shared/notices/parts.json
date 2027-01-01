@@ -31,7 +31,9 @@
       "use": "the drawings of the symbols where there are no SF Symbols (tools/symbols)",
       "platforms": [
         "web",
-        "Android"
+        "Android",
+        "Linux",
+        "Windows"
       ],
       "license": "ISC License; the icons from Feather MIT License",
       "texts": [
