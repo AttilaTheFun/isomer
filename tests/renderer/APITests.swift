@@ -2830,6 +2830,8 @@ func checkAPIAdditions(_ mock: MockRenderer) {
     checkViewsThatShowThemselves(mock)
     checkFocus(mock)
     checkKeysBetweenFrames(mock)
+    checkReaderPresentations(mock)
+    checkDrawnReaderPresentations(mock)
     checkFrameWork(mock)
     checkToolbarViews(mock)
     checkPictureSizes(mock)

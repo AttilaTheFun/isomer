@@ -37,6 +37,7 @@ swift_binary(
         "OwnStateTests.swift",
         "PictureSizeTests.swift",
         "PresentedDestinationTests.swift",
+        "ReaderPresentationTests.swift",
         "RootsTests.swift",
         "RoundedCornerTests.swift",
         "SymbolOutlineTests.swift",

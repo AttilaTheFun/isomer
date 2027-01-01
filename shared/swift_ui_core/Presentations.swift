@@ -26,6 +26,9 @@ struct PendingPresentation {
     /// ("top", "leading", "bottom", "trailing"; nil, the system's).
     var popoverAttachment: String? = nil
     var popoverArrowEdge: String? = nil
+    /// Asked for by a geometry reader's content, which a tree's encoder
+    /// builds after the rest: it notes these anew each time.
+    var inReader = false
 }
 
 struct _PresentationModifier<PresentedContent: View> {
