@@ -498,8 +498,8 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
           entry.navigationLevel == ctx.navigationLevel,
           entry.navigation == ctx.navigation.map(ObjectIdentifier.init),
           !runtime.hasDirtyState(under: path),
+          runtime.sameEnvironment(entry.env, ctx.env),
           reuseEqual(entry.view, view),
-          entry.env._sameForReuse(ctx.env),
           entry.context == runtime.reuseContext(),
           entry.styles.matches(runtime),
           entry.bindingDependencies.isDisjoint(with: runtime.buildDirtyKeys)
@@ -518,6 +518,27 @@ func reusedSubtree(for view: any View, ctx: BuildContext) -> RenderNode? {
     runtime.replayFrameEffects(entry.effects)
     runtime.reusedSubtrees &+= 1
     return entry.node
+}
+
+/// Two environments compared in the frame being built, and the answer.
+struct _ComparedEnvironments {
+    let before: EnvironmentValues
+    let now: EnvironmentValues
+    let same: Bool
+}
+
+extension Runtime {
+    /// `_sameForReuse`, asked once for views beside each other: a list's rows
+    /// have one environment, last frame's and this one's, and comparing it
+    /// costs more than comparing a row. (Kept, neither is changed in place.)
+    func sameEnvironment(_ before: EnvironmentValues, _ now: EnvironmentValues) -> Bool {
+        if before._storage === now._storage { return true }
+        if let last = comparedEnvironments, last.before._storage === before._storage, last.now._storage === now._storage { return last.same }
+        environmentsCompared &+= 1
+        let same = before._sameForReuse(now)
+        if buildingFrame { comparedEnvironments = _ComparedEnvironments(before: before, now: now, same: same) }
+        return same
+    }
 }
 
 /// A composite view's build in progress (its body is evaluated by the
