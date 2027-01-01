@@ -127,6 +127,8 @@ package final class FlatTreeEncoder {
         let probes: [LiveProbe]
         /// The scroll targets inside it.
         let targets: Set<String>
+        /// What the geometry readers inside it present.
+        let presented: [PendingPresentation]
         /// Its root keyed among its siblings (its key relative to
         /// `keyAnchor`, written on the node), so a pass reaching it again
         /// skips the key work.
@@ -137,7 +139,7 @@ package final class FlatTreeEncoder {
         var refs = 0
 
         init(node: RenderNode, ident: String, anchor: String?, root: Int32, own: FlattenRecord,
-             inner: [FlattenCacheEntry], probes: [LiveProbe], targets: Set<String>) {
+             inner: [FlattenCacheEntry], probes: [LiveProbe], targets: Set<String>, presented: [PendingPresentation] = []) {
             self.node = node
             self.ident = ident
             self.anchor = anchor
@@ -147,6 +149,7 @@ package final class FlatTreeEncoder {
             self.inner = inner
             self.probes = probes
             self.targets = targets
+            self.presented = presented
         }
 
         /// Whether the live values it read are unchanged, and nothing below
@@ -200,6 +203,8 @@ package final class FlatTreeEncoder {
     private var forcedKept: Set<ObjectIdentifier> = []
     /// The presentations the retained tree layers over the root.
     private var encodedPresentations: [String] = []
+    /// What the geometry readers met in this pass present.
+    private var readersPresent: [PendingPresentation] = []
     /// Bumped by nodes whose flattened form is built from live runtime
     /// state (a geometry reader's content, built for its measured size):
     /// subtrees holding one are flattened afresh every pass. Nodes that only
@@ -413,10 +418,11 @@ package final class FlatTreeEncoder {
             let changes = runtime.frameChanges
             incrementalRefusal = changes == nil ? "no changes said" : encodedRoot !== root ? "the root built again"
                 : encodedSerial &+ 1 != runtime.frameSerial ? "not the next frame"
-                : encodedPresentations != runtime.pendingPresentations.map(\.id) ? "the presentations" : nil
+                : encodedPresentations != runtime.pendingPresentations.map(\.id) || runtime.pendingPresentations.contains(where: \.inReader) ? "the presentations" : nil
+            readersPresent.removeAll(keepingCapacity: true)
             Self.phaseProbe?("checked")
             unitUndo.removeAll(keepingCapacity: true)
-            if incrementalRefusal == nil, let changes, let ops = encodeChanges(changes, root: root, previous: previous) {
+            if incrementalRefusal == nil, let changes, let ops = encodeChanges(changes, root: root, previous: previous), readersPresent.isEmpty {
                 Self.phaseProbe?("changes")
                 lastPassKind = .changes
                 return finishPass(root, ops)
@@ -912,16 +918,23 @@ package final class FlatTreeEncoder {
         defer { greedinessMemo.removeAll(keepingCapacity: true) }
         // The root and the presented contents are kept subtrees of their own,
         // held by the top.
-        let presentations = Runtime.shared.pendingPresentations
-        forcedKept = Set([ObjectIdentifier(root)] + presentations.map { ObjectIdentifier($0.content) })
+        let runtime = Runtime.shared
+        runtime.pendingPresentations.removeAll(where: \.inReader)
+        readersPresent.removeAll(keepingCapacity: true)
+        forcedKept = Set([ObjectIdentifier(root)] + runtime.pendingPresentations.map { ObjectIdentifier($0.content) })
         let rootNode = flatten(root, ident: root.buildPath ?? "n", anchor: root.buildPath)
         store.nodes[Int(rootNode)].setKey(nil, fallback: "#0")
+        presentReaders()
 
-        Runtime.shared.topPresentationDismiss = presentations.last?.dismiss
-        guard !presentations.isEmpty else { return rootNode }
+        defer { runtime.topPresentationDismiss = runtime.pendingPresentations.last?.dismiss }
+        guard !runtime.pendingPresentations.isEmpty else { return rootNode }
 
         var layers: [Int32] = [rootNode]
-        for presentation in presentations {
+        // By index: a reader in what is presented may present something too.
+        var index = 0
+        while index < runtime.pendingPresentations.count {
+            let presentation = runtime.pendingPresentations[index]
+            index += 1
             let dismissID = "presentation.\(presentation.id)"
             let dismiss = presentation.dismiss
             register(dismissID, { _ in dismiss() })
@@ -929,6 +942,7 @@ package final class FlatTreeEncoder {
                 presentation.content, ident: presentation.content.buildPath ?? "p.\(presentation.id)",
                 anchor: presentation.content.buildPath)
             store.nodes[Int(content)].setKey(nil, fallback: "#0")
+            presentReaders()
             var node = FlatNode(kind: .presentation)
             node.setKey("~p\(presentation.id)", fallback: "")
             // The content's presentation modifiers, as the sheet's params.
@@ -989,6 +1003,16 @@ package final class FlatTreeEncoder {
         return store.add(wrapper)
     }
 
+    /// What the readers just flattened present, over what there is.
+    private func presentReaders() {
+        for var presentation in readersPresent {
+            presentation.inReader = true
+            Runtime.shared.pendingPresentations.append(presentation)
+            forcedKept.insert(ObjectIdentifier(presentation.content))
+        }
+        readersPresent.removeAll(keepingCapacity: true)
+    }
+
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     /// `ident` is the node's identity (its build path, or its parent's with
     /// its position for the nodes the runtime synthesizes); handler ids
@@ -1004,6 +1028,7 @@ package final class FlatTreeEncoder {
             recorders[recorders.count - 1].inner.append(entry)
             liveProbes += entry.probes
             collectTargets(entry.targets)
+            if !entry.presented.isEmpty { readersPresent += entry.presented }
             passStats.hits += 1
             return entry.root
         }
@@ -1013,7 +1038,7 @@ package final class FlatTreeEncoder {
         }
         recorders.append(Recorder())
         let volatilityBefore = flattenVolatility
-        let probesBefore = liveProbes.count
+        let probesBefore = liveProbes.count, presentedBefore = readersPresent.count
         targetCollectors.append([])
         flatteningOwners.append(node)
         let flat = flattenNode(node, ident: ident, anchor: anchor)
@@ -1022,7 +1047,8 @@ package final class FlatTreeEncoder {
         let made = recorders.removeLast()
         if flattenVolatility == volatilityBefore {
             let entry = FlattenCacheEntry(node: node, ident: ident, anchor: anchor, root: flat, own: made.record,
-                                          inner: made.inner, probes: Array(liveProbes[probesBefore...]), targets: targets)
+                                          inner: made.inner, probes: Array(liveProbes[probesBefore...]), targets: targets,
+                                          presented: Array(readersPresent[presentedBefore...]))
             flattenCache[id] = entry
             entryRoots[flat] = entry
             recorders[recorders.count - 1].inner.append(entry)
@@ -1143,7 +1169,13 @@ package final class FlatTreeEncoder {
             out.alignH = .start
             out.alignV = .start
             out.params = [("geo", id)]
-            out.children = flattenChildren([build(size, measured ? origin : nil)], ident: ident, anchor: childAnchor)
+            let runtime = Runtime.shared, presented = runtime.pendingPresentations.count
+            let content = build(size, measured ? origin : nil)
+            if runtime.pendingPresentations.count > presented {
+                readersPresent += runtime.pendingPresentations[presented...]
+                runtime.pendingPresentations.removeLast(runtime.pendingPresentations.count - presented)
+            }
+            out.children = flattenChildren([content], ident: ident, anchor: childAnchor)
             return store.add(out)
         }
 
