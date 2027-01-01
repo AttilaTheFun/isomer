@@ -5288,6 +5288,49 @@ func checkDrawnDatePicker(_ previous: MockRenderer) {
     let stays = step("07:59")
     expect(stays.time == "07:59", "at the end already, nowhere (\(stays.time))")
 }
+
+/// A month in place as a renderer that draws it itself has it, and as a test
+/// reads it (the headless head, a driver): the picker, and its days in it.
+@MainActor
+func checkDescribedMonth(_ previous: MockRenderer) {
+    defer { Renderer.bind(previous) }
+    func show(_ page: @escaping @MainActor () -> some View) {
+        Runtime.shared.installRootView(page)
+        Runtime.shared.start(host: StubHost(), width: 390, height: 844)
+        var n = 0
+        while Runtime.shared.wantsFrame && n < 40 { Runtime.shared.renderFrame(); n += 1 }
+    }
+    let day = DatePickerValue.date(Date(timeIntervalSince1970: 0), changedBy: "2026-11-08T12:00")!
+    final class Due { var day: Date; init(_ day: Date) { self.day = day } }
+    func picker(_ due: Due) -> some View {
+        VStack { DatePicker("Due", selection: Binding(get: { due.day }, set: { due.day = $0 })).datePickerStyle(.graphical) }.id("described")
+    }
+
+    // Drawn, its page goes with what it shows when another comes.
+    Renderer.bind(LayingOutMockRenderer())
+    weak var shown: Due?
+    do {
+        let due = Due(day)
+        shown = due
+        show { picker(due) }
+    }
+    expect(shown != nil, "a month is on the page")
+    show { Text("one") }
+    show { Text("two") }
+    expect(shown == nil, "and goes with it")
+
+    let describing = HeadlessLikeRenderer()
+    Renderer.bind(describing)
+    show { picker(Due(day)) }
+    let described = FlatTreeEncoder()
+    described.semantic = true
+    let flat = describing.lastTree.flatMap { try? IsoFlat_Node(treeBytes: described.encode(root: $0)) }
+    let pickers = flat.map { flatNodes($0) { $0.kind == .hostview && $0.view == "datepicker" && param($0, "style") == "graphical" } } ?? []
+    expect(pickers.count == 1, "described as one picker (\(pickers.count))")
+    let days = pickers.first.map { flatNodes($0) { (param($0, "a11yLabel") ?? "").contains(", November ") } } ?? []
+    expect(days.count == 30, "with the month's days in it (\(days.count))")
+}
+
 @MainActor
 func checkDocumentLayout() {
     var calls = 0

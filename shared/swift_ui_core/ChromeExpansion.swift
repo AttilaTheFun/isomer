@@ -216,9 +216,13 @@ private func drawnChromeView(for spec: HostViewSpec, parent: RenderNode, replaci
         )
     case "datepicker" where !child.children.isEmpty:
         // A month in place: drawn by what is in it, whose own chrome is
-        // expanded before it takes the picker's place.
+        // expanded before it takes the picker's place. In a box of its own:
+        // what is drawn names the picker as what it stands for, and the
+        // picker's own child would then be the picker again, without end.
         expandDrawnChrome(child)
-        return child.children.first.map(BuiltNode.init(node:))
+        let month = RenderNode(kind: .box)
+        month.children = child.children
+        return BuiltNode(node: month)
     case "datepicker":
         return DrawnDatePicker(spec: spec).disabled(spec.params["disabled"] == "1")
     case "webview" where Runtime.shared.host?.embedsWebViews == true:
