@@ -54,6 +54,78 @@ private struct FoundRows: View {
     }
 }
 
+/// A button that takes the focused field away: to the next page, under a
+/// sheet, or out of the page.
+private struct FieldLeft: View {
+    let by: String
+    @State private var path: [Int] = []
+    @State private var sheet = false
+    @State private var gone = false
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                if !gone {
+                    TextField("Find", text: Binding(get: { find }, set: { find = $0 }))
+                        .font(.system(size: 10)).frame(width: 300, height: 40)
+                }
+                Button("Leave") {
+                    switch by {
+                    case "page": path = [1]
+                    case "sheet": sheet = true
+                    default: gone = true
+                    }
+                }
+                .buttonStyle(.plain).frame(width: 300, height: 40)
+            }
+            .navigationDestination(for: Int.self) { Text("Page \($0)") }
+            .sheet(isPresented: $sheet) { Text("Sheet") }
+        }
+    }
+}
+
+/// The press leaves the field focused, so what the button does must end it:
+/// Windows' field is a control over the page, gone when the host hears so.
+@MainActor
+func checkFieldsLeft() {
+    for by in ["page", "sheet", "gone"] {
+        let runtime = Runtime(), renderer = DrawnNavigationMockRenderer(), host = StubHost()
+        host.showsTextInput = false
+        var places: [String: CGPoint] = [:], ended = 0
+        host.onTextCenter = { places[$0] = CGPoint(x: $1, y: $2) }
+        host.onEndInput = { ended += 1 }
+        find = ""
+        Runtime.run(in: runtime) {
+            Renderer.bind(renderer)
+            runtime.installRootView { FieldLeft(by: by) }
+            runtime.start(host: host, width: 390, height: 844)
+            @MainActor func draw() {
+                runtime.setNeedsRender()
+                runtime.renderFrame()
+                runtime.drawTree(root: renderer.lastTree!)
+            }
+            @MainActor func press(_ text: String) {
+                guard let at = places[text] else { return expect(false, "\(by): \(text) is drawn: \(places.keys.sorted())") }
+                runtime.pointerEvent(kind: 4, x: at.x, y: at.y)
+                runtime.pointerEvent(kind: 1, x: at.x, y: at.y)
+                stubHostNow += 1
+                draw()
+                stubHostNow += 1
+                draw()
+            }
+            draw()
+            press("Find")
+            runtime.insertText("a")
+            draw()
+            expect(find == "a" && ended == 0, "\(by): typed in: \(find), \(ended)")
+            press("Leave")
+            runtime.insertText("b")
+            expect(find == "a" && ended == 1, "\(by): editing ends and the host hears it: \(find), \(ended)")
+            runtime.shutdown()
+        }
+    }
+}
+
 /// `.onKeyPress` where the runtime edits the field: its handlers are asked
 /// first, and the field gets what they leave, as Linux's window sends it.
 @MainActor
