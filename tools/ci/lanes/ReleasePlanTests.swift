@@ -98,13 +98,20 @@ struct ReleasePlanTests {
     }
 
     /// Nothing heavy begins beside an iPhone's first start but what the lanes
-    /// wait for, and no iPhone starts beside the tests of the Mac's app.
+    /// wait for, no iPhone starts beside the tests of the Mac's app, and what
+    /// taps in an app begins once the builds beside it are through.
     @Test func anIPhoneStartsInPeace() throws {
         for (name, plan) in Self.modes where plan.tests {
             let steps = plan.steps
             for waiting in ["The Windows targets built on Linux, and run under Wine", "The Storybooks with Bazel 8.5.0", "The tests that drive the Mac's app"] {
                 guard let step = steps.first(where: { $0.name == waiting }) else { #expect(waiting.contains("8.5") && !plan.bazel8, "\(name)"); continue }
                 #expect(step.after.contains("An iPhone started"), "\(name): \(waiting)")
+            }
+            for tapping in ["The tests that drive the iPhone's app, and those hosted in it", "The tests that drive the Mac's app"] {
+                let after = try #require(steps.first { $0.name == tapping }).after
+                for lane in ["Apple, on Linux", "Windows"] + (plan.bazel8 ? ["Bazel 8.5.0"] : []) {
+                    #expect(after.contains { name in steps.contains { $0.name == name && $0.lane == lane && $0.command.contains("nice -n 10") } }, "\(name): \(tapping), \(lane)")
+                }
             }
             #expect(steps.allSatisfy { $0.name != "A second iPhone started" || $0.after == ["The tests that drive the Mac's app"] })
         }
@@ -124,9 +131,11 @@ struct ReleasePlanTests {
         var plan = try #require(ReleasePlan(checkout: "\(folder)/job/isomer", temporary: "\(folder)/temp"))
         plan.tests = true
         #expect(plan.checkouts == ["linux", "apple", "windows", "android", "mac"])
-        let (status, output) = try bash(["-c", plan.checkoutScript], in: plan.checkout)
+        // (A stand-in for Bazel, that says where it was asked to end.)
+        let (status, output) = try bash(["-c", "bazel() { echo \"$*\" >> \"$PWD/asked\"; }\n" + plan.checkoutScript], in: plan.checkout)
         #expect(status == 0, "\(output)")
         func file(_ path: String) -> String { (try? String(contentsOfFile: "\(folder)/job/\(path)", encoding: .utf8)) ?? "none" }
+        for module in ["", "examples/"] { #expect(file("isomer/\(module)asked") == "shutdown\n") }
         for name in ["apple", "windows", "android", "mac"] {
             #expect(file("lanes/\(name)/isomer/version") == "1.1\n")
             #expect(try bash(["-c", "git rev-parse -q --verify origin/main && git remote get-url origin"], in: "\(folder)/job/lanes/\(name)/isomer").output
